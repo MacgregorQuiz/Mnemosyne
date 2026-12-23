@@ -1,4 +1,4 @@
-import { StrictMode, useEffect, useMemo, useRef, useState } from 'react'
+import { lazy, StrictMode, Suspense, useEffect, useMemo, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { useLiveQuery } from 'dexie-react-hooks'
 import '@fontsource/gfs-didot/400.css'
@@ -12,6 +12,7 @@ import { makeBackup, restore, saveBackup } from './backup'
 import { recoverDrafts, transcribeWaiting } from './speech'
 import { Capture, Scan, useActive, useSpeechState } from './capture'
 import { NoteSheet } from './note'
+const Write = lazy(() => import('./write').then(m => ({ default: m.Write })))
 import { Arch, Art, go, Icon, NoteTile, Sheet, Toaster, toast, useBooks, useNotes, useRoute, type IconName } from './ui'
 
 const dur = (ms: number) => { const m = Math.round(ms / 6e4); return m >= 60 ? `${Math.floor(m / 60)} h ${m % 60} min` : `${m} min` }
@@ -52,6 +53,10 @@ function AddBook({ onClose }: { onClose: () => void }) {
     {q.trim() && <div className="stack" style={{ gap: 10 }}><p className="sub">Not listed? Add it as you typed it.</p><input className="field" aria-label="Author" placeholder="Author" value={author} onChange={e => setAuthor(e.target.value)} /><button className="btn p" onClick={() => void add({ title: q, author })}>Add {q.trim()}</button></div>}</Sheet>
 }
 
+/** Three equal ways in. None of them starts recording until it is chosen. */
+function Ways({ book, onPick }: { book?: string; onPick?: () => void }) {
+  return <div className="ways">{([['write/new/' + (book ?? ''), 'edit', 'Write'], ['capture/' + (book ?? ''), 'mic', 'Speak'], ['scan/' + (book ?? ''), 'cam', 'Scan']] as const).map(([h, i, l]) => <a key={l} href={'#/' + h} onClick={onPick}><Icon n={i} s={24} />{l}</a>)}</div>
+}
 function Library({ arg }: { arg?: string }) {
   const books = useBooks(), notes = useNotes() ?? [], [q, setQ] = useState(''), [f, setF] = useState<'all' | Status>('all'), [kind, setKind] = useState<Kind | 'all'>('all'), [open, setOpen] = useState(''), bk = useMemo(() => new Map(books.map(b => [b.id, b])), [books])
   const count = new Map<string, number>(); for (const n of notes) if (n.bookId) count.set(n.bookId, (count.get(n.bookId) ?? 0) + 1)
@@ -75,9 +80,10 @@ function BookPage({ id }: { id: string }) {
   const time = sessions.reduce((a, s) => a + sessionMs(s), 0), list = notes.filter(n => f === 0 || (f === 1) === (n.kind === 'quote')), roots = list.filter(n => f === 2 || !n.parentId || !list.some(x => x.id === n.parentId)).sort((x, y) => y.createdAt - x.createdAt), ordered = roots.flatMap(n => [n, ...(f === 2 ? [] : list.filter(x => x.parentId === n.id).sort((x, y) => x.createdAt - y.createdAt))])
   return <main className="page"><div className="row between"><a href="#/library" className="row" style={{ gap: 4, minHeight: 44, textDecoration: 'none', fontWeight: 500, marginLeft: -8 }}><Icon n="back" />Library</a><button className="round" aria-label="Edit book" onClick={() => setEdit(true)}><Icon n="edit" /></button></div>
     <section className="row" style={{ gap: 20, alignItems: 'flex-end' }}><Arch book={b} w={142} h={192} /><div className="grow"><h1 style={{ fontSize: 30, overflowWrap: 'anywhere' }}>{b.title}</h1><p className="sub" style={{ margin: '6px 0 14px', fontSize: 15 }}>{b.author}</p><div role="img" aria-label={`${b.percent} percent read`} style={{ height: 6, borderRadius: 3, background: 'var(--line)', overflow: 'hidden' }}><div style={{ width: b.percent + '%', height: 6, background: 'var(--blue)' }} /></div><p className="sub" style={{ marginTop: 8 }}>{b.percent}% read{time > 0 && <><br />{dur(time)} over {pile(sessions.length, 'sitting')}</>}</p></div></section>
-    <div className="row"><button className="btn p grow" onClick={async () => { await startSession(b); go('timer') }}><Icon n="play" s={20} fill />{active?.bookId === id ? 'Back to the timer' : 'Start reading'}</button><a className="round" style={{ width: 50, height: 50, borderRadius: 25 }} href={'#/scan/' + id} aria-label="Scan a page"><Icon n="cam" /></a><a className="round" style={{ width: 50, height: 50, borderRadius: 25 }} href={'#/capture/' + id} aria-label="Record a quote"><Icon n="mic" /></a></div>
+    <div className="row"><button className="btn p grow" onClick={async () => { await startSession(b); go('timer') }}><Icon n="play" s={20} fill />{active?.bookId === id ? 'Back to the timer' : 'Start reading'}</button></div>
+    <Ways book={id} />
     <div className="seg" role="group" aria-label="Show">{['All', 'Quotes', 'My thoughts'].map((l, i) => <button key={l} aria-pressed={f === i} onClick={() => setF(i)}>{l}</button>)}</div>
-    <section className="stack notes" style={{ gap: 12 }}>{ordered.map(n => <NoteTile key={n.id} n={n} onOpen={() => setOpen(n.id)} />)}{!ordered.length && <p className="sub wide">Nothing here yet. Tap the microphone and read a line aloud, or photograph the page.</p>}</section>
+    <section className="stack notes" style={{ gap: 12 }}>{ordered.map(n => <NoteTile key={n.id} n={n} onOpen={() => setOpen(n.id)} />)}{!ordered.length && <p className="sub wide">Nothing here yet. Write a page, read a line aloud, or photograph the book.</p>}</section>
     {open && <NoteSheet id={open} onClose={() => setOpen('')} />}{edit && <EditBook b={b} onClose={() => setEdit(false)} />}</main>
 }
 function EditBook({ b, onClose }: { b: Book; onClose: () => void }) {
@@ -99,7 +105,7 @@ function Timer() {
   const toggle = () => void db.sessions.update(s.id, s.pausedAt ? { pausedMs: s.pausedMs + now() - s.pausedAt, pausedAt: undefined, updatedAt: now() } : { pausedAt: now(), updatedAt: now() })
   return <main className="timer"><section className="top"><img src="./art/campagna.jpg" alt="" /><div><a className="round" href={'#/book/' + b.id} aria-label="Back to the book, timer keeps running" style={{ background: 'rgba(22,29,58,.6)', color: '#fff' }}><Icon n="back" /></a></div><div><p className="clock" role="timer">{clock(sessionMs(s))}</p><h1 style={{ fontSize: 26, marginTop: 10 }}>{b.title}</h1><p style={{ color: '#E4E8F5', marginTop: 6 }}>{s.pausedAt ? 'Paused' : caught ? `${pile(caught, 'note')} captured this sitting` : 'Lock your phone if you like. It keeps counting.'}</p></div></section>
     <section className="low"><div><div className="row between"><div><p className="sub" style={{ fontSize: 15 }}>You are at</p><p className="d" style={{ fontSize: 28 }}>{b.percent}%</p></div><div className="row" style={{ gap: 8 }}><button className="round lg" aria-label="Back one percent" onClick={() => move(-1)} style={{ fontSize: 24 }}>−</button><button className="round lg" aria-label="Forward one percent" onClick={() => move(1)} style={{ fontSize: 24 }}>+</button></div></div>
-      <div className="row"><a className="btn p grow" style={{ minHeight: 60, borderRadius: 30 }} href={'#/capture/' + b.id}><Icon n="mic" />Capture a quote</a><a className="round" style={{ width: 60, height: 60, borderRadius: 30 }} href={'#/scan/' + b.id} aria-label="Scan a page"><Icon n="cam" /></a></div>
+      <Ways book={b.id} />
       <div className="row"><button className="btn grow" onClick={toggle}>{s.pausedAt ? 'Resume' : 'Pause'}</button><button className="btn grow" onClick={async () => { const t = sessionMs(s); await endSession(s); toast(t < 5000 ? 'Too short to log' : `${dur(Math.max(t, 6e4))} logged`); go('book/' + b.id, true) }}>Finish</button></div></div></section></main>
 }
 
@@ -152,19 +158,20 @@ function Settings() {
 }
 function Print() {
   const books = useBooks(), notes = useNotes(); if (!notes) return null
-  return <main className="page"><button className="btn p noprint" onClick={() => print()}>Print, or save as PDF</button><h1>My library</h1>{[...books, null].map(b => { const l = notes.filter(n => b ? n.bookId === b.id : !n.bookId).sort((x, y) => x.createdAt - y.createdAt); return l.length ? <section key={b?.id ?? '-'} className="stack"><h2>{b ? `${b.title}, ${b.author}` : 'Not in a book'}</h2>{l.map(n => <article key={n.id}><p className="pre" style={n.kind === 'quote' ? { fontFamily: 'var(--didot)', fontSize: 19 } : {}}>{n.text}</p><p className="sub">{[KINDS[n.kind], n.loc, n.tags.join(', ')].filter(Boolean).join('. ')}</p></article>)}</section> : null })}</main>
+  return <main className="page"><button className="btn p noprint" onClick={() => print()}>Print, or save as PDF</button><h1>My library</h1>{[...books, null].map(b => { const l = notes.filter(n => b ? n.bookId === b.id : !n.bookId).sort((x, y) => x.createdAt - y.createdAt); return l.length ? <section key={b?.id ?? '-'} className="stack"><h2>{b ? `${b.title}, ${b.author}` : 'Not in a book'}</h2>{l.map(n => <article key={n.id}>{n.title && <h2 style={{ fontSize: 21 }}>{n.title}</h2>}<p className="pre" style={n.kind === 'quote' ? { fontFamily: 'var(--didot)', fontSize: 19 } : {}}>{n.text}</p><p className="sub">{[KINDS[n.kind], n.loc, n.tags.join(', ')].filter(Boolean).join('. ')}</p></article>)}</section> : null })}</main>
 }
 
-function Nav({ on }: { on: string }) {
+function Nav({ on, book }: { on: string; book?: string }) {
+  const [add, setAdd] = useState(false)
   const T = ({ k, l, i, h }: { k: string; l: string; i: IconName; h: string }) => <a href={'#/' + h} aria-current={on === k ? 'page' : undefined}><Icon n={i} />{l}</a>
-  return <nav className="tabs" aria-label="Main"><span className="d brand">Mnemosyne</span><T k="today" l="Today" i="home" h="" /><T k="library" l="Library" i="lib" h="library" /><a className="mic" href="#/capture" aria-label="Capture a quote"><Icon n="mic" s={28} /></a><T k="rediscover" l="Rediscover" i="rev" h="rediscover" /><T k="connect" l="Connect" i="link" h="connect" /></nav>
+  return <>{add && <Sheet title="New note" onClose={() => setAdd(false)}><Ways book={book} onPick={() => setAdd(false)} /><p className="sub">Write opens a page you can type and speak into. Speak is quickest for one quote. Scan reads a photo of the page.</p></Sheet>}<nav className="tabs" aria-label="Main"><span className="d brand">Mnemosyne</span><T k="today" l="Today" i="home" h="" /><T k="library" l="Library" i="lib" h="library" /><button className="mic" aria-label="New note" onClick={() => setAdd(true)}><Icon n="plus" s={30} /></button><T k="rediscover" l="Rediscover" i="rev" h="rediscover" /><T k="connect" l="Connect" i="link" h="connect" /></nav></>
 }
 function Running() { const s = useActive(); useTick(!!s && !s.pausedAt); return s ? <a className="now" href="#/timer" aria-label="Open the reading timer"><Icon n={s.pausedAt ? 'pause' : 'play'} s={16} fill={!s.pausedAt} />{clock(sessionMs(s))}</a> : null }
 function App() {
   const [r = '', a, b] = useRoute(), theme = useLiveQuery(() => getSetting('theme', 'auto'))
   useEffect(() => { if (theme) document.documentElement.dataset.theme = theme }, [theme]); useEffect(() => { scrollTo(0, 0) }, [r])
-  const bare = ['capture', 'scan', 'timer'].includes(r), id = a && a !== '-' ? a : undefined
-  return <>{r === 'library' ? <Library arg={a} /> : r === 'book' && a ? <BookPage id={a} /> : r === 'timer' ? <Timer /> : r === 'capture' ? <Capture key={a + '/' + b} bookArg={id} parentArg={b} /> : r === 'scan' ? <Scan bookArg={id} /> : r === 'rediscover' ? <Rediscover /> : r === 'connect' ? <Connect /> : r === 'inbox' ? <Inbox /> : r === 'kindle' ? <Kindle /> : r === 'settings' ? <Settings /> : r === 'print' ? <Print /> : <Today />}{!bare && <><Running /><Nav on={r === 'book' || r === 'kindle' ? 'library' : r === '' ? 'today' : r} /></>}<Toaster /></>
+  const bare = ['capture', 'scan', 'timer', 'write'].includes(r), id = a && a !== '-' ? a : undefined
+  return <>{r === 'library' ? <Library arg={a} /> : r === 'book' && a ? <BookPage id={a} /> : r === 'timer' ? <Timer /> : r === 'capture' ? <Capture key={a + '/' + b} bookArg={id} parentArg={b} /> : r === 'write' ? <Suspense fallback={null}><Write id={a} bookArg={b} /></Suspense> : r === 'scan' ? <Scan bookArg={id} /> : r === 'rediscover' ? <Rediscover /> : r === 'connect' ? <Connect /> : r === 'inbox' ? <Inbox /> : r === 'kindle' ? <Kindle /> : r === 'settings' ? <Settings /> : r === 'print' ? <Print /> : <Today />}{!bare && <><Running /><Nav book={r === 'book' ? a : undefined} on={r === 'book' || r === 'kindle' ? 'library' : r === '' ? 'today' : r} /></>}<Toaster /></>
 }
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') void transcribeWaiting() }); addEventListener('online', () => void transcribeWaiting())
 // Recover first: a capture screen opened at launch starts its own draft, which must not be mistaken for a lost one.

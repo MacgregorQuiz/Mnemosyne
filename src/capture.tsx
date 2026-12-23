@@ -1,10 +1,10 @@
 import { useEffect, useRef, useState } from 'react'
 import { useLiveQuery } from 'dexie-react-hooks'
-import { activeSession, addNote, db, getSetting, setSetting, uid, saveMedia, type Kind, type Note } from './db'
+import { activeSession, addNote, db, editNote, getSetting, setSetting, uid, saveMedia, type Kind, type Note } from './db'
 import { Recorder, speechState, transcribeWaiting } from './speech'
 import { suggestTags } from './smart'
 import { readPage } from './ocr'
-import { Arch, Icon, go, toast, useBooks, useNotes } from './ui'
+import { Arch, Editable, Icon, go, toast, useBooks, useNotes } from './ui'
 import { addTag, dropTag, Links, NoteSheet } from './note'
 
 export function useSpeechState() { const [, f] = useState(0); useEffect(() => { const l = () => f(x => x + 1); speechState.listeners.add(l); return () => { speechState.listeners.delete(l) } }, []); return speechState.text }
@@ -66,9 +66,10 @@ export function Capture({ bookArg, parentArg }: { bookArg?: string; parentArg?: 
 function Saved({ ids, book }: { ids: string[]; book?: string }) {
   const all = useNotes() ?? [], mine = ids.map(i => all.find(n => n.id === i)).filter((n): n is Note => !!n), b = useBooks().find(x => x.id === book), state = useSpeechState(), [open, setOpen] = useState(''), lead = mine.find(n => n.text)
   const others = mine.map(m => m.id)
-  return <div className="night"><main className="in" style={{ gap: 20 }}><h1 style={{ marginTop: 12 }}>Saved{b ? ` to ${b.title}` : ' to your inbox'}</h1><p role="status" style={{ color: 'var(--sub)' }}>{state || 'Tap a tag to drop it. The app learns from that.'}</p>
-    {mine.map(n => <section key={n.id} className="stack" style={{ gap: 12 }}><button style={{ textAlign: 'left' }} onClick={() => setOpen(n.id)}><span className={n.kind === 'quote' ? 'd pre' : 'pre'} style={{ fontSize: n.kind === 'quote' ? 26 : 19, lineHeight: 1.35, color: n.text ? undefined : 'var(--sub)' }}>{n.text || (n.speech === 'waiting' ? 'Your recording is safe. Words are on their way.' : 'Recording kept. Tap to add the words.')}</span></button><div className="wrap">{n.tags.map(t => <button key={t} className="chip" aria-label={`Remove tag ${t}`} style={{ background: 'var(--soft)', color: 'var(--softink)' }} onClick={() => void dropTag(n, t)}>{t}<Icon n="x" s={15} /></button>)}</div></section>)}
+  return <div className="night"><main className="in" style={{ gap: 20 }}><h1 style={{ marginTop: 12 }}>Saved{b ? ` to ${b.title}` : ' to your inbox'}</h1><p role="status" style={{ color: 'var(--sub)' }}>{state || 'Tap the words to correct them, or a tag to drop it.'}</p>
+    {mine.map(n => <section key={n.id} className="stack" style={{ gap: 12 }}><Editable label={n.kind === 'quote' ? 'The quote' : 'My thought'} value={n.text} onChange={t => void editNote(n.id, { text: t })} placeholder={n.speech === 'waiting' ? 'Your recording is safe. Words are on their way.' : 'Type the words here'} style={{ fontFamily: n.kind === 'quote' ? 'var(--didot)' : undefined, fontSize: n.kind === 'quote' ? 26 : 19 }} /><div className="wrap">{n.tags.map(t => <button key={t} className="chip" aria-label={`Remove tag ${t}`} style={{ background: 'var(--soft)', color: 'var(--softink)' }} onClick={() => void dropTag(n, t)}>{t}<Icon n="x" s={15} /></button>)}</div></section>)}
     {lead && <Links n={{ ...lead, links: [...lead.links, ...others] }} all={all.filter(x => !others.includes(x.id))} open={setOpen} />}
+    {mine.length > 0 && <button className="btn full" onClick={async () => { const t = mine.filter(n => n.text); const p = await addNote({ kind: 'page', origin: 'typed', title: '', bookId: book, links: t.map(n => n.id), doc: { type: 'doc', content: t.map(n => { const c = { type: 'paragraph', content: [{ type: 'text', text: n.text }] }; return n.kind === 'quote' ? { type: 'blockquote', content: [c] } : c }).concat([{ type: 'paragraph' } as any]) }, text: t.map(n => n.text).join('\n') }); go('write/' + p.id, true) }}><Icon n="edit" />Keep writing about this</button>}
     <button className="btn g full" style={{ marginTop: 'auto', minHeight: 56 }} onClick={() => go(book ? 'book/' + book : 'inbox', true)}>Done</button></main>{open && <NoteSheet id={open} onClose={() => setOpen('')} />}</div>
 }
 export { addTag }

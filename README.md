@@ -27,6 +27,7 @@ Keep the same address. The library belongs to the address, so make a backup befo
 
 - `src/db.ts` what is stored
 - `src/speech.ts`, `src/speech.worker.ts` recording and transcription (Whisper)
+- `src/write.tsx`, `src/page-doc.ts` written pages: type, speak at the cursor, edit
 - `src/ocr.ts` reading photographed pages (Tesseract)
 - `src/kindle.ts` Kindle imports
 - `src/smart.ts` tags, related notes, search and the daily nine

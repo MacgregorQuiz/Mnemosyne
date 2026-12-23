@@ -1,5 +1,6 @@
 import { db, editNote, getSetting, addNote, saveMedia, now, type Draft, type Kind, type Note } from './db'
 import { suggestTags, tidySpeech } from './smart'
+import { openPages, placeClip } from './page-doc'
 export const MODELS = { base: 'onnx-community/whisper-base.en', small: 'onnx-community/whisper-small.en' } as const
 let worker: Worker | null = null, busy = false
 export const speechState = { text: '', listeners: new Set<() => void>(), set(t: string) { if (t !== this.text) { this.text = t; this.listeners.forEach(f => f()) } } }
@@ -29,7 +30,7 @@ export async function transcribeWaiting() {
   if (busy) return; busy = true
   try {
     for (;;) {
-      const n = await db.notes.where('speech').equals('waiting').filter(n => !n.deleted).first(); if (!n?.audioId) break
+      const n = await db.notes.where('speech').equals('waiting').filter(n => !n.deleted).first(); if (!n?.audioId) { if (await transcribeClip()) continue; break }
       speechState.set('Writing down what you said')
       try {
         const audio = await to16k(n.audioId), raw = audio.length < 4800 ? '' : await ask(n.id, MODELS[await getSetting<keyof typeof MODELS>('model', 'base')], audio), said = tidySpeech(raw), fresh = await db.notes.get(n.id)
@@ -39,6 +40,18 @@ export async function transcribeWaiting() {
       } catch (e) { console.warn('transcription', e); if (!navigator.onLine) break; await editNote(n.id, { speech: 'failed', inbox: 1 }) }
     }
   } finally { busy = false; speechState.set('') }
+}
+
+/** One waiting stretch of speech from a written page. Returns false when there is none, or it has to wait for a connection. */
+async function transcribeClip() {
+  const c = await db.clips.where('status').equals('waiting').first(); if (!c) return false
+  speechState.set('Writing down what you said')
+  try {
+    const audio = await to16k(c.audioId), said = audio.length < 4800 ? '' : tidySpeech(await ask(c.id, MODELS[await getSetting<keyof typeof MODELS>('model', 'base')], audio))
+    await db.clips.update(c.id, { text: said, status: said ? 'ready' : 'failed', updatedAt: now() })
+  } catch (e) { console.warn('transcription', e); if (!navigator.onLine) return false; await db.clips.update(c.id, { status: 'failed', updatedAt: now() }) }
+  if (!openPages.has(c.pageId)) await placeClip(c.id)
+  return true
 }
 
 export class Recorder {
@@ -53,6 +66,8 @@ export class Recorder {
     rec.ondataavailable = e => { if (e.data.size) this.writes = this.writes.then(async () => { draft.chunks.push(await e.data.arrayBuffer()); await db.drafts.put(draft) }) }
     rec.start(2000)
   }
+  /** Stops and hands the recording to the page it was spoken into. */
+  async finishClip() { const r = this.rec, d = this.draft; if (!r || !d) return null; this.rec = this.draft = undefined; await new Promise<void>(ok => { r.onstop = () => ok(); r.state === 'inactive' ? ok() : r.stop() }); await this.writes; return draftToClip(d) }
   /** Stops and turns the recording into a note. */
   async finish(): Promise<Note | null> {
     const r = this.rec, d = this.draft; if (!r || !d) return null; this.rec = this.draft = undefined
@@ -62,6 +77,11 @@ export class Recorder {
   async cancel() { const r = this.rec, d = this.draft; this.rec = this.draft = undefined; if (r && r.state !== 'inactive') { await new Promise<void>(ok => { r.onstop = () => ok(); r.stop() }) } await this.writes; if (d) await db.drafts.delete(d.id); this.close() }
   close() { this.stream?.getTracks().forEach(t => t.stop()); void this.ctx?.close().catch(() => {}) }
 }
+async function draftToClip(d: Draft) {
+  if (!d.chunks.length) { await db.drafts.delete(d.id); return null }
+  const audioId = await saveMedia(new Blob(d.chunks, { type: d.type })), c = { id: d.id, pageId: d.pageId!, audioId, status: 'waiting' as const, text: '', createdAt: d.startedAt, updatedAt: now() }
+  await db.clips.put(c); await db.drafts.delete(d.id); return c
+}
 async function draftToNote(d: Draft) {
   if (!d.chunks.length) { await db.drafts.delete(d.id); return null }
   const audioId = await saveMedia(new Blob(d.chunks, { type: d.type }))
@@ -69,5 +89,5 @@ async function draftToNote(d: Draft) {
   await db.drafts.delete(d.id); return n
 }
 /** If the phone closed the app mid-sentence, what was said is still here. */
-export async function recoverDrafts() { for (const d of await db.drafts.toArray()) { const n = await draftToNote(d); if (n) await editNote(n.id, { inbox: 1 }) } }
+export async function recoverDrafts() { for (const d of await db.drafts.toArray()) { if (d.pageId) { await draftToClip(d); continue } const n = await draftToNote(d); if (n) await editNote(n.id, { inbox: 1 }) } }
 export type { Kind }

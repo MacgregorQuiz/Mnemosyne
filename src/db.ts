@@ -1,6 +1,6 @@
 import Dexie, { type Table } from 'dexie'
 
-export const KINDS = { quote: 'Quote', thought: 'My thought', business: 'Business idea', investment: 'Investment insight', model: 'Mental model', observation: 'Observation', principle: 'Principle', question: 'Question', prediction: 'Prediction', action: 'Action item' } as const
+export const KINDS = { page: 'Page', quote: 'Quote', thought: 'My thought', business: 'Business idea', investment: 'Investment insight', model: 'Mental model', observation: 'Observation', principle: 'Principle', question: 'Question', prediction: 'Prediction', action: 'Action item' } as const
 export type Kind = keyof typeof KINDS
 export type Status = 'reading' | 'finished' | 'next'
 export interface Book { id: string; title: string; author: string; status: Status; percent: number; year?: number; description?: string; art: string; coverId?: string; rating?: number; startedAt?: number; finishedAt?: number; createdAt: number; updatedAt: number; deleted?: 1 }
@@ -10,19 +10,24 @@ export interface Note {
   audioId?: string; photoId?: string; parentId?: string; links: string[]; sessionId?: string
   /** waiting: audio is saved, words are still to come */
   speech?: 'waiting' | 'failed' | 'done'; origin: 'voice' | 'scan' | 'typed' | 'kindle'
+  /** Written pages: the document as edited. `text` always holds its plain words, so search and tags need nothing else. */
+  title?: string; doc?: any
   due?: number; seenAt?: number; createdAt: number; updatedAt: number; deleted?: 1
 }
 export interface Session { id: string; bookId: string; startedAt: number; pausedMs: number; pausedAt?: number; endedAt?: number; from: number; to: number; updatedAt: number }
 export interface Media { id: string; type: string; data: ArrayBuffer; createdAt: number }
-export interface Draft { id: string; type: string; chunks: ArrayBuffer[]; bookId?: string; kind: Kind; parentId?: string; sessionId?: string; startedAt: number }
+export interface Draft { id: string; type: string; chunks: ArrayBuffer[]; bookId?: string; kind: Kind; parentId?: string; sessionId?: string; startedAt: number; pageId?: string }
+/** A stretch of speech inside a page. Its marker sits in the document until the words take its place. */
+export interface Clip { id: string; pageId: string; audioId: string; status: 'waiting' | 'ready' | 'failed' | 'placed'; text: string; createdAt: number; updatedAt: number }
 export interface Setting { key: string; value: any }
 
 class DB extends Dexie {
   books!: Table<Book, string>; notes!: Table<Note, string>; sessions!: Table<Session, string>
-  media!: Table<Media, string>; drafts!: Table<Draft, string>; settings!: Table<Setting, string>
+  media!: Table<Media, string>; drafts!: Table<Draft, string>; settings!: Table<Setting, string>; clips!: Table<Clip, string>
   constructor() {
     super('mnemosyne')
     this.version(1).stores({ books: 'id, status, updatedAt', notes: 'id, bookId, kind, inbox, speech, createdAt, parentId, due', sessions: 'id, bookId, startedAt', media: 'id', drafts: 'id', settings: 'key' })
+    this.version(2).stores({ clips: 'id, pageId, status' })
   }
 }
 export const db = new DB()

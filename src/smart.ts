@@ -49,7 +49,7 @@ const norm = (s: string) => s.toLowerCase().normalize('NFKD').replace(/[^\p{L}\p
 export const fingerprint = (s: string) => norm(s).replace(/ /g, '').slice(0, 160)
 export function search(q: string, notes: Note[], books: Map<string, Book>) {
   const parts = norm(q).split(' ').filter(Boolean); if (!parts.length) return []
-  return notes.map(n => { const b = n.bookId ? books.get(n.bookId) : undefined, text = norm(n.text), meta = norm([b?.title, b?.author, n.tags.join(' '), n.loc, n.chapter, n.kind].join(' ')); let s = 0
+  return notes.map(n => { const b = n.bookId ? books.get(n.bookId) : undefined, text = norm(n.text), meta = norm([b?.title, b?.author, n.title, n.tags.join(' '), n.loc, n.chapter, n.kind].join(' ')); let s = 0
     for (const p of parts) { const i = text.indexOf(p), j = meta.indexOf(p); if (i < 0 && j < 0) return null; s += (i >= 0 ? 2 : 0) + (j >= 0 ? 1 : 0) + ((' ' + text).includes(' ' + p) ? 1 : 0) }
     if (text.includes(norm(q))) s += 5; return { n, s: s + n.stars * .3 } }).filter(x => x !== null).sort((a, b) => b.s - a.s || b.n.createdAt - a.n.createdAt).map(x => x.n)
 }
@@ -57,11 +57,11 @@ export function search(q: string, notes: Note[], books: Map<string, Book>) {
 export interface Daily { kind: string; ids: string[]; text?: string }
 /** The daily nine: 3 quotes, 2 thoughts, 1 model, 1 forgotten idea, 1 connection, 1 question. Shorter when the library is small. */
 export function dailyNine(all: Note[], today = Date.now(), rand: () => number = Math.random): Daily[] {
-  const live = all.filter(n => n.text && !n.deleted && !n.archived && (!n.due || n.due <= today)), used = new Set<string>(), out: Daily[] = []
+  const live = all.filter(n => n.kind !== 'page' && n.text && !n.deleted && !n.archived && (!n.due || n.due <= today)), used = new Set<string>(), out: Daily[] = []
   const weight = (n: Note) => (1 + n.stars + n.fav * 2) * (n.due ? 6 : 1) * (1 + Math.min(12, (today - (n.seenAt ?? n.createdAt)) / 6048e5))
   const take = (pool: Note[], k: number, kind: string) => { for (; k > 0; k--) { const p = pool.filter(n => !used.has(n.id)); if (!p.length) return; let r = rand() * p.reduce((a, n) => a + weight(n), 0); const n = p.find(x => (r -= weight(x)) <= 0) ?? p[p.length - 1]; used.add(n.id); out.push({ kind, ids: [n.id] }) } }
   take(live.filter(n => n.kind === 'quote'), 3, 'Quote')
-  take(live.filter(n => !['quote', 'model', 'question'].includes(n.kind)), 2, 'Your insight')
+  take(live.filter(n => !['quote', 'model', 'question', 'page'].includes(n.kind)), 2, 'Your insight')
   take(live.filter(n => n.kind === 'model' || n.kind === 'principle'), 1, 'Mental model')
   const old = live.filter(n => !used.has(n.id) && today - (n.seenAt ?? n.createdAt) > 30 * 864e5).sort((a, b) => (a.seenAt ?? a.createdAt) - (b.seenAt ?? b.createdAt))[0]
   if (old) { used.add(old.id); out.push({ kind: 'Forgotten idea', ids: [old.id] }) }

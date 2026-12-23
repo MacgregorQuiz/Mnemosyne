@@ -2,6 +2,7 @@ import { expect, test } from 'vitest'
 import { parseKindle } from './kindle'
 import { suggestTags, tidySpeech, related, dailyNine, search, fingerprint } from './smart'
 import { trimLine, footer, joinLines, sentences } from './ocr'
+import { plain, swapVoice, toMarkdown } from './page-doc'
 import type { Note } from './db'
 const n = (id: string, text: string, x: Partial<Note> = {}): Note => ({ id, text, kind: 'quote', tags: [], autoTags: [], stars: 0, fav: 0, archived: 0, inbox: 0, links: [], origin: 'typed', createdAt: 0, updatedAt: 0, ...x })
 test('My Clippings', () => {
@@ -31,4 +32,8 @@ test('page edges and footers', () => {
   const w = (s: string, c = 90) => s.split(' ').map(text => ({ text, confidence: c }))
   expect(trimLine(w('| In one respect ;'))).toBe('In one respect'); expect(trimLine(w('i the things'))).toBe('the things'); expect(trimLine(w('I must do a'))).toBe('I must do a')
   expect(footer(['some words here', 'Loc 930 46%'])).toEqual({ lines: ['some words here'], loc: 'Location 930' }); expect(joinLines(['every hin-', 'drance to'])).toBe('every hindrance to'); expect(sentences('One thing. Another; and more')).toHaveLength(3)
+})
+test('written pages', () => {
+  const doc = { type: 'doc', content: [{ type: 'heading', attrs: { level: 2 }, content: [{ type: 'text', text: 'On limits' }] }, { type: 'paragraph', content: [{ type: 'text', text: 'Before' }, { type: 'voice', attrs: { id: 'v' } }, { type: 'text', text: 'after ' }, { type: 'text', text: 'bold ', marks: [{ type: 'bold' }] }] }, { type: 'bulletList', content: [{ type: 'listItem', content: [{ type: 'paragraph', content: [{ type: 'text', text: 'one' }] }] }] }] }
+  const [d, hit] = swapVoice(doc, 'v', 'spoken words'); expect(hit).toBe(true); expect(plain(d)).toBe('On limits\nBefore spoken words after bold \none'); expect(toMarkdown(d)).toBe('### On limits\n\nBefore spoken words after **bold** \n\n- one')
 })
