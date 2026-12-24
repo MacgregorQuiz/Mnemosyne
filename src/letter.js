@@ -67,7 +67,7 @@ export function passages(notes, books, at, zone, sources, recent = []) {
     if (!validId(n.id) || n.deleted || n.archived !== 0 || n.inbox !== 0 || n.noLetter || skipped.has(n.id) ||
         n.speech && n.speech !== 'done' || n.kind !== 'quote' && n.kind !== 'page' && n.kind !== 'thought' ||
         typeof n.text !== 'string' || !n.text.trim() || !Number.isFinite(n.createdAt) || n.createdAt <= 0 ||
-        n.createdAt > at || (n.due ?? 0) > at || (n.letterAfter ?? 0) > at || at - (n.seenAt ?? 0) < 7 * 864e5) continue
+        n.createdAt > at || (n.due ?? 0) > at && date(n.due) !== today || (n.letterAfter ?? 0) > at || at - (n.seenAt ?? 0) < 7 * 864e5) continue
     const source = n.bookId ?? '', book = library.get(source)
     if (Array.isArray(n.links) && n.links.some(id => hiddenPages.has(id))) continue
     if (!allowed.has(source) || (source && !book)) continue

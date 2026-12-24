@@ -23,8 +23,9 @@ export interface Draft { id: string; type: string; chunks: ArrayBuffer[]; bookId
 /** A stretch of speech inside a page. Its marker sits in the document until the words take its place. */
 export interface Clip { id: string; pageId: string; audioId: string; status: 'waiting' | 'ready' | 'failed' | 'placed'; text: string; createdAt: number; updatedAt: number; device?: string }
 export interface Setting { key: string; value: any; updatedAt?: number }
-/** What the shared library holds of this item, by the time it was last changed. */
-export interface Synced { key: string; at: number; choice?: string }
+/** What the shared library holds of this item, by the time it was last changed. `merged` is the choice stamp a merging
+ * server confirmed. An earlier build kept unproved stamps in `choice`. Those are ignored, so its choices are sent again. */
+export interface Synced { key: string; at: number; merged?: string }
 export interface Cloud { id: string; type: string; parts: number; createdAt: number; updatedAt: number }
 /** Speech is written down by the device that heard it. */
 export const ME = (() => { try { let v = localStorage.getItem('device'); if (!v) localStorage.setItem('device', v = crypto.randomUUID()); return v } catch { return 'this' } })()

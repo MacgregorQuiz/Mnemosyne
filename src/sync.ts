@@ -105,7 +105,7 @@ async function apply(items: Item[]) {
       // The same page was changed in two places. The newer one stays, and the other is kept beside it rather than lost.
       if (t === 'notes' && changedHere && mine.kind === 'page') { const [keep, lose]: Note[] = wins ? [r, mine] : [mine, r]; if (lose.text?.trim() && !lose.deleted && !keep.text?.includes(lose.text.trim())) await db.notes.add({ ...lose, ...inheritChoice(merged), id: uid(), title: pageTitle(lose) + ' (other copy)', createdAt: now(), updatedAt: now() }) }
       if (merged !== mine) { await table.put(back(t, merged)); if (t === 'books') books = true }
-      await db.synced.put({ key, at: r.updatedAt, choice: t === 'notes' ? choiceStamp(r) : undefined })
+      await db.synced.put({ key, at: r.updatedAt, merged: t === 'notes' ? choiceStamp(r) : undefined })
     }
   })
   if (books) await joinTwins()
@@ -127,7 +127,7 @@ async function waiting() {
     if (t === 'settings' && !SHARED_SETTINGS.has(r.key)) continue
     const saved = seen.get(t + '/' + idOf(t, r))
     if (t === 'settings' && !saved && blank(r.key, r.value)) continue // never replace another device's deck with an empty one
-    const choice = t === 'notes' && (saved?.choice ?? choiceStamp({})) !== choiceStamp(r)
+    const choice = t === 'notes' && (saved?.merged ?? choiceStamp({})) !== choiceStamp(r)
     if (choice && !merges) held++
     if (saved && saved.at === (r.updatedAt ?? 1) && !(choice && merges)) continue
     if (t === 'notes' && (recordingPages.has(r.id) || (!seen.has('notes/' + r.id) && r.kind === 'page' && !r.text?.trim() && !r.title?.trim()))) continue // still being spoken into, or still blank
@@ -144,7 +144,7 @@ async function pushAll(lib: string) {
     const r = await call({ lib, push: batch })
     if (r.lib !== lib) throw new Status(409)
     const saved = await db.synced.bulkGet(batch.map(({ t, r }) => t + '/' + r.id))
-    await db.synced.bulkPut(batch.map(({ t, r }, i) => ({ key: t + '/' + r.id, at: r.updatedAt, choice: t !== 'notes' ? undefined : merges ? choiceStamp(r) : saved[i]?.choice })))
+    await db.synced.bulkPut(batch.map(({ t, r }, i) => ({ key: t + '/' + r.id, at: r.updatedAt, merged: t !== 'notes' ? undefined : merges ? choiceStamp(r) : saved[i]?.merged })))
     const p = place.get(); if (p.lib === r.lib && p.seq === r.was) place.set({ lib: r.lib, seq: r.seq, etag: r.etag }) // nothing else happened in between, so there is nothing to read back
   }
 }

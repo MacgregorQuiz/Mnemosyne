@@ -26,7 +26,7 @@ test('related and search', () => {
 })
 test('daily nine', () => {
   const T = 1e12, all = [...Array(20)].map((_, i) => n('q' + i, 'fear and fortune ' + i, { bookId: i % 2 ? 'x' : 'y', tags: ['Fear'], createdAt: T - i * 9e8, kind: i < 10 ? 'quote' : i < 15 ? 'thought' : 'model' }))
-  const d = dailyNine(all, T); expect(d).toHaveLength(9); expect(dailyNine([], T)).toEqual([]); expect(dailyNine([n('z', 'x', { due: T + 5 })], T)).toEqual([])
+  const d = dailyNine(all, T); expect(d).toHaveLength(9); expect(dailyNine([], T)).toEqual([]); expect(dailyNine([n('z', 'x', { due: T + 864e5 })], T)).toEqual([])
 })
 test('page edges and footers', () => {
   const w = (s: string, c = 90) => s.split(' ').map(text => ({ text, confidence: c }))

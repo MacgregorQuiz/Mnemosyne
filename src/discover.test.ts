@@ -95,3 +95,10 @@ test('corrupt or evicted model cache cannot cause an implicit download', async (
     expect(request).not.toHaveBeenCalled()
   } finally { vi.unstubAllGlobals() }
 })
+
+test('an older entry due at an evening hour is in that morning’s set, but not twice in one day', () => {
+  const due = +new Date(2026, 9, 21, 17)
+  expect(dailyNine([note('a', 'x', { due, seenAt: due - day })], at)[0].ids).toEqual(['a'])
+  expect(dailyNine([note('a', 'x', { due, seenAt: at - 1000 })], at)).toEqual([])
+  expect(dailyNine([note('a', 'x', { due: +new Date(2026, 9, 22), seenAt: at - 1000 })], at)).toEqual([])
+})

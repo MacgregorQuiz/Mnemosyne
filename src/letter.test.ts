@@ -35,7 +35,7 @@ test('verbatim excerpts favor calendar anniversaries and mix sources and kinds',
 test('skip recent, hidden, unfinished, orphaned and unsupported entries and duplicate text', () => {
   const patches: Partial<Note>[] = [{ archived: 1 }, { deleted: 1 }, { inbox: 1 }, { text: '  ' }, { speech: 'failed' },
     { speech: 'waiting' }, { createdAt: now - day }, { createdAt: now + day }, { seenAt: now - day },
-    { due: now + 100 }, { noLetter: true }, { letterAfter: now + 1 }, { bookId: 'missing' },
+    { due: now + day }, { noLetter: true }, { letterAfter: now + 1 }, { bookId: 'missing' },
     { kind: 'action' }, { id: 'x" onclick="bad' }, { createdAt: NaN }]
   expect(select(patches.map((p, i) => note(String(i), p)))).toEqual([])
   expect(passages([note('q')], [{ ...book, deleted: 1 }], now, zone, ['b'])).toEqual([])
@@ -376,4 +376,10 @@ test.each([
   }
   expect(sent).toEqual(expected)
   expect(transport).toHaveBeenCalledTimes(3)
+})
+
+test('a card due later today is ready in the morning, by the calendar of the chosen zone', () => {
+  const late = note('late', { due: Date.parse('2026-12-24T23:00Z'), seenAt: now - 9 * day })
+  expect(select([late])).toHaveLength(1)
+  expect(passages([late], [book], Date.parse('2026-12-24T04:00Z'), zone, ['b'])).toEqual([])
 })
