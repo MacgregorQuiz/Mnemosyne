@@ -12,6 +12,9 @@ export interface Note {
   speech?: 'waiting' | 'failed' | 'done'; device?: string; origin: 'voice' | 'scan' | 'typed' | 'kindle'
   /** Written pages: the document as edited. `text` always holds its plain words, so search and tags need nothing else. */
   title?: string; doc?: any
+  /** Exclude or snooze only in the notebook email. */
+  noLetter?: boolean; letterAfter?: number; letterAt?: number; snoozedAt?: number
+  memory?: import('./spacing').Memory; important?: boolean; importantAt?: number
   due?: number; seenAt?: number; createdAt: number; updatedAt: number; deleted?: 1
 }
 export interface Session { id: string; bookId: string; startedAt: number; pausedMs: number; pausedAt?: number; endedAt?: number; from: number; to: number; updatedAt: number; deleted?: 1 }
@@ -21,7 +24,7 @@ export interface Draft { id: string; type: string; chunks: ArrayBuffer[]; bookId
 export interface Clip { id: string; pageId: string; audioId: string; status: 'waiting' | 'ready' | 'failed' | 'placed'; text: string; createdAt: number; updatedAt: number; device?: string }
 export interface Setting { key: string; value: any; updatedAt?: number }
 /** What the shared library holds of this item, by the time it was last changed. */
-export interface Synced { key: string; at: number }
+export interface Synced { key: string; at: number; choice?: string }
 export interface Cloud { id: string; type: string; parts: number; createdAt: number; updatedAt: number }
 /** Speech is written down by the device that heard it. */
 export const ME = (() => { try { let v = localStorage.getItem('device'); if (!v) localStorage.setItem('device', v = crypto.randomUUID()); return v } catch { return 'this' } })()
@@ -51,6 +54,17 @@ export async function addNote(n: Partial<Note> & Pick<Note, 'kind' | 'origin'>) 
   await db.notes.add(note); return note
 }
 export const editNote = (id: string, patch: Partial<Note>) => db.notes.update(id, { ...patch, updatedAt: now() })
+export function chooseEmail(id: string, choice: 'exclude' | 'snooze' | 'restore') {
+  return db.transaction('rw', db.notes, async () => {
+    const note = await db.notes.get(id)
+    if (!note || note.deleted) throw new Error('Entry unavailable')
+    const at = Math.max(now(), (note.letterAt ?? 0) + 1, (note.snoozedAt ?? 0) + 1)
+    await db.notes.update(id, {
+      ...(choice !== 'snooze' && { noLetter: choice === 'exclude', letterAt: at }),
+      ...(choice !== 'exclude' && { letterAfter: choice === 'snooze' ? now() + 30 * DAY : 0, snoozedAt: at })
+    })
+  })
+}
 export const editBook = (id: string, patch: Partial<Book>) => db.books.update(id, { ...patch, updatedAt: now() })
 export async function linkNotes(a: string, b: string, on = true) {
   await db.transaction('rw', db.notes, async () => {
@@ -63,7 +77,8 @@ export async function ensureMedia(id: string): Promise<Media | undefined> {
   const have = await db.media.get(id); if (have) return have
   const c = await db.cloud.get(id); if (!c) return
   try {
-    const parts: ArrayBuffer[] = []; for (let i = 0; i < c.parts; i++) { const r = await fetch(`./api/media?id=${id}&part=${i}`, { headers: { 'x-mnemosyne': '1' } }); if (!r.ok) return; parts.push(await r.arrayBuffer()) }
+    const lib = await getSetting('libraryBinding', ''); if (!lib) return
+    const parts: ArrayBuffer[] = []; for (let i = 0; i < c.parts; i++) { const r = await fetch(`./api/media?id=${id}&part=${i}`, { redirect: 'error', headers: { 'x-mnemosyne': '1', 'x-library': lib } }); if (!r.ok || !r.headers.get('content-type')?.includes('application/octet-stream')) return; parts.push(await r.arrayBuffer()) }
     const m: Media = { id, type: c.type, createdAt: c.createdAt, data: await new Blob(parts).arrayBuffer() }; await db.media.put(m); return m
   } catch { return }
 }

@@ -5,12 +5,13 @@ import StarterKit from '@tiptap/starter-kit'
 import { Placeholder } from '@tiptap/extensions'
 import { activeSession, addNote, db, ME, editNote, getSetting, now, uid, type Note } from './db'
 import { Recorder, transcribeWaiting } from './speech'
+import { inheritChoice } from './letter'
 import { openPages, recordingPages, plain, placeClip } from './page-doc'
 import { suggestTags } from './smart'
 import { layOut, parseSaid } from './spoken'
 import { addTag, dropTag } from './note'
 import { useSpeechState } from './capture'
-import { Arch, go, Icon, Player, speakNext, toast, useBooks } from './ui'
+import { LetterExclusion, Arch, go, Icon, Player, speakNext, toast, useBooks } from './ui'
 
 /** Holds the place of speech until its words arrive. */
 const Voice = Node.create({
@@ -92,7 +93,7 @@ function PageEditor({ start }: { start: Note }) {
       ed.view.dispatch(ed.state.tr.setMeta('addToHistory', false).insert(to, ed.schema.nodes.voice.create({ id: cid }))); setRec({ id: cid, at: Date.now() })
     } catch (e) { console.error(e); toast('Recording stopped. What you said is saved.') } finally { setBusy(false) }
   }
-  const keep = async (kind: 'quote' | 'thought') => { const text = st!.picked; const tags = suggestTags(text, live.tags, await getSetting('rejected', {})); await addNote({ kind, origin: 'typed', text, bookId: live.bookId, inbox: live.bookId ? 0 : 1, tags, autoTags: tags, links: [id], sessionId: live.sessionId }); ed!.commands.setTextSelection(ed!.state.selection.to); toast(kind === 'quote' ? 'Kept as a quote' : 'Kept as a thought') }
+  const keep = async (kind: 'quote' | 'thought') => { const text = st!.picked; const tags = suggestTags(text, live.tags, await getSetting('rejected', {})); await addNote({ ...inheritChoice(live), kind, origin: 'typed', text, bookId: live.bookId, inbox: live.bookId ? 0 : 1, tags, autoTags: tags, links: [id], sessionId: live.sessionId }); ed!.commands.setTextSelection(ed!.state.selection.to); toast(kind === 'quote' ? 'Kept as a quote' : 'Kept as a thought') }
   const hold = { onPointerDown: (e: React.PointerEvent) => e.preventDefault(), onMouseDown: (e: React.MouseEvent) => e.preventDefault() }
   const tool = (label: string, on: boolean, run: () => void, face: React.ReactNode, off = false) => <button {...hold} className="tool" aria-label={label} aria-pressed={on} disabled={off} onClick={run}>{face}</button>
   const s = rec ? Math.floor((Date.now() - rec.at) / 1000) : 0, waiting = clips.filter(c => c.status === 'waiting').length, offers = live.text ? suggestTags(live.text).filter(t => !live.tags.includes(t)) : []
@@ -104,6 +105,7 @@ function PageEditor({ start }: { start: Note }) {
       <div className="wrap">{live.tags.map(t => <button key={t} className="chip" aria-label={`Remove tag ${t}`} style={{ background: 'var(--soft)', color: 'var(--softink)' }} onClick={() => void dropTag(live, t)}>{t}<Icon n="x" s={15} /></button>)}{offers.map(t => <button key={t} className="chip" style={{ background: 'none', border: '1px dashed var(--sub)' }} onClick={() => void addTag(live, t)}><Icon n="plus" s={15} />{t}</button>)}
         <form onSubmit={e => { e.preventDefault(); void addTag(live, tag); setTag('') }}><input className="field" aria-label="Add a tag" placeholder="Add a tag" value={tag} onChange={e => setTag(e.target.value)} enterKeyHint="done" style={{ minHeight: 44, width: 130, padding: '8px 16px' }} /></form></div>
       {clips.length > 0 && <details><summary className="sub" style={{ minHeight: 44, display: 'flex', alignItems: 'center', cursor: 'pointer' }}>{clips.length === 1 ? '1 recording' : clips.length + ' recordings'}</summary><div className="stack" style={{ gap: 8 }}>{clips.map(c => <div key={c.id} className="row"><Player id={c.audioId} /><span className="grow sub">{c.status === 'waiting' ? 'Being written down' : c.status === 'failed' ? 'Could not be written down' : new Date(c.createdAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}</span>{c.status === 'failed' && <button className="chip" onClick={async () => { placed.current.delete(c.id); await db.clips.update(c.id, { status: 'waiting', device: ME, updatedAt: now() }); void transcribeWaiting() }}>Try again</button>}</div>)}</div></details>}
+      <LetterExclusion note={live} />
       <button className="btn bad" style={{ alignSelf: 'flex-start' }} onClick={async () => { if (!sure) return setSure(true); gone.current = true; await editNote(id, { deleted: 1 }); toast('Page deleted'); go(live.bookId ? 'book/' + live.bookId : 'library', true) }}>{sure ? 'Delete this page for good' : 'Delete page'}</button></section>
     <div className="tools">{st?.picked && !rec ? <div className="toolrow"><button {...hold} className="chip" onClick={() => void keep('quote')}>Keep as quote</button><button {...hold} className="chip" onClick={() => void keep('thought')}>Keep as thought</button></div> : (rec || waiting > 0) && <p role="status" className="toolnote">{rec ? s % 16 < 8 ? 'Listening. Keep typing if you like.' : 'Say “new paragraph”, or “quote” and “end quote”' : speech || 'Writing down what you said'}</p>}
       <div className="toolbar" role="toolbar" aria-label="Writing tools">{tool('Heading', !!st?.head, () => ed?.chain().focus().toggleHeading({ level: 2 }).run(), <span className="d" style={{ fontSize: 22 }}>H</span>)}{tool('Bold', !!st?.bold, () => ed?.chain().focus().toggleBold().run(), <b>B</b>)}{tool('List', !!st?.list, () => ed?.chain().focus().toggleBulletList().run(), <Icon n="list" />)}{tool('Quote', !!st?.quote, () => ed?.chain().focus().toggleBlockquote().run(), <Icon n="quote" />)}{tool('Undo', false, () => ed?.chain().focus().undo().run(), <Icon n="undo" />, !st?.undo)}{tool('Scan a page into this', false, () => { scanning.current = true; go(`scan/${live.bookId ?? '-'}/${id}`) }, <Icon n="cam" />, !!rec)}{rec ? <button {...hold} className="speak on" aria-label="Stop speaking" disabled={busy} onClick={() => void speak()}><Icon n="stop" s={20} fill />{Math.floor(s / 60)}:{String(s % 60).padStart(2, '0')}</button> : tool('Speak here', false, () => void speak(), <Icon n="mic" />, busy)}</div></div>

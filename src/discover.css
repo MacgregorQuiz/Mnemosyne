@@ -1,0 +1,54 @@
+.recall { width:100%; max-width:440px; align-self:center; gap:10px; text-align:center }
+.review-tools { margin-top:auto; align-items:center }
+.review-tools .chip:not([aria-pressed=true]),.branches .chip { background:var(--bg) }
+.review-tools .round { margin-left:auto }
+.recall .btn { padding:0 8px; font-size:15px }
+.recall .wrap { justify-content:center }
+.recall summary,.meaning summary,.semantic-results summary,.month summary {
+  cursor:pointer; padding:11px 0; min-height:44px; font-size:15px; color:var(--link); font-weight:500
+}
+.reflection { margin:6px 0 22px; padding:20px; background:var(--soft); border-radius:16px; color:var(--softink) }
+.reflection h3,.reflection a { font-weight:500; line-height:1.45; font-size:15px; font-family:inherit }
+.reflection p { font-size:22px; line-height:1.3 }
+.meaning { margin:-12px 0; font-size:15px }
+.meaning p:not(:empty) { margin-bottom:10px; max-width:62ch }
+.suggestions { align-items:center }
+.suggestions .chip { white-space:normal; overflow-wrap:anywhere }
+.connections { overflow-wrap:anywhere }
+.connections .seg { max-width:440px; width:100% }
+.map-filter { display:grid; gap:14px; grid-template-columns:minmax(0,1fr) minmax(0,2fr) }
+.map-filter .field { padding:10px; font-size:15px; text-overflow:ellipsis }
+.thread { display:flex; flex-direction:column; gap:16px }
+.thread button,.month .tile button { text-align:left }
+.thread .clamp,.month .clamp { display:-webkit-box; -webkit-line-clamp:4; margin-bottom:8px }
+.origin { display:flex; gap:22px; padding:26px; background:var(--soft) }
+.origin .eyebrow { margin-bottom:8px; font-family:inherit; color:var(--softink) }
+.origin .d { font-size:clamp(21px,2vw,26px); line-height:1.3 }
+.branches { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:16px 32px; position:relative }
+.branches:before,.branches article:before { content:""; position:absolute; background:var(--gold) }
+.branches:before { width:2px; left:calc(50% - 1px); top:-16px; bottom:0 }
+.branches article { gap:10px; position:relative }
+.branches article:before { height:2px; width:16px; top:32px; left:-16px }
+.branches article:nth-child(odd):before { left:100% }
+.branches h3 { font-family:inherit }
+.branches .row { margin-top:auto }
+.month .round:disabled { opacity:.55 }
+.insight-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:16px; align-items:start }
+.insight-grid .sub { display:block; margin:8px 0 14px }
+.month details { border-top:1px solid var(--line) }
+.month summary span { float:right; color:var(--sub) }
+.month .tile { gap:6px }
+.month .backlink { align-self:flex-start }
+@media(max-width:620px),(min-width:900px) and (max-width:980px) {
+  .insight-grid,.branches { grid-template-columns:minmax(0,1fr) }
+  .branches { padding-left:24px }
+  .branches:before { left:7px }
+  .branches article:nth-child(odd):before { left:-16px }
+  .origin { padding:18px; gap:14px }
+  .origin .arch { max-width:54px; max-height:82px }
+  .map-filter { gap:8px; grid-template-columns:minmax(0,2fr) minmax(0,3fr) }
+}
+@media(max-width:380px) {
+  .review-tools .chip { padding:0 10px; font-size:14px }
+  .month h2 { font-size:21px }
+}

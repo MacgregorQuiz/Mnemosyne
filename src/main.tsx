@@ -4,8 +4,14 @@ import { useLiveQuery } from 'dexie-react-hooks'
 import '@fontsource/gfs-didot/400.css'
 import '@fontsource-variable/commissioner/wght.css'
 import './style.css'
+import './letter.css'
 import { db, DAY, dayKey, editBook, editNote, endSession, getSetting, KINDS, now, sessionMs, setSetting, startSession, addNote, type Book, type Kind, type Note, type Session, type Status } from './db'
-import { dailyNine, search, type Daily } from './smart'
+import { dailyNine } from './smart'
+import { advance, reviewable, type Deck } from './review'
+import { useSearch } from './use-search'
+const Connect = lazy(() => import('./connections').then(m => ({ default: m.Connect })))
+import { useMeaning, MeaningControls } from './meaning'
+import './discover.css'
 import { addBook, importClips, lookUp, type Hit } from './books'
 import { parseKindle } from './kindle'
 import { makeBackup, restore, saveBackup } from './backup'
@@ -16,7 +22,8 @@ import { AfterReading, Gather, GoalSheet, HabitCard, Story } from './habit-ui'
 import { GOAL } from './habit'
 import { refreshReminder } from './remind'
 import { FORGOTTEN } from './period'
-import { startSync, sync, syncNow, whenLoaded } from './sync'
+import { connectLibrary, startSync, sync, syncNow, whenLoaded } from './sync'
+import { Letter, Original, ReviewTabs, Unsubscribe } from './letter-ui'
 import { NoteSheet } from './note'
 import { pageTitle } from './page-doc'
 const Write = lazy(() => import('./write').then(m => ({ default: m.Write })))
@@ -27,9 +34,15 @@ const useTick = (on: boolean) => { const [, f] = useState(0); useEffect(() => { 
 const pile = (n: number, one: string) => `${n} ${one}${n === 1 ? '' : 's'}`
 
 /** The nine are chosen once a day and kept, so leaving and coming back does not reshuffle them. */
-async function today(): Promise<{ items: Daily[]; done: number }> {
-  await whenLoaded(); const k = dayKey(), had = await getSetting<any>('daily', null); if (had?.day === k && (had.items.length >= 9 || had.done > 0)) return had
-  const v = { day: k, items: dailyNine(await db.notes.toArray()), done: 0 }; await setSetting('daily', v); return v
+async function today(): Promise<Deck> {
+  await whenLoaded()
+  return db.transaction('rw', db.settings, db.notes, async () => {
+    const day = dayKey(), had = await getSetting<Deck | null>('daily', null)
+    if (had?.day === day && had.items.length) return had
+    const deck = { day, items: dailyNine(await db.notes.toArray()), done: 0 }
+    if (deck.items.length) await setSetting('daily', deck)
+    return deck
+  })
 }
 
 function Today() {
@@ -38,14 +51,23 @@ function Today() {
   useEffect(() => { if (notes?.length) void today() }, [notes?.length])
   if (!notes) return null
   const reading = books.find(b => b.id === (active?.bookId ?? last)) ?? books.filter(b => b.status === 'reading').sort((a, b) => b.updatedAt - a.updatedAt)[0], inbox = notes.filter(n => n.inbox).length, bk = new Map(books.map(b => [b.id, b]))
-  const h = new Date().getHours(), left = daily?.day === dayKey() ? daily.items.length - daily.done : 0, first = left > 0 ? notes.find(n => n.id === daily.items[daily.done]?.ids[0]) : undefined, pages = notes.filter(n => n.kind === 'page').sort((a, b) => b.updatedAt - a.updatedAt).slice(0, 2), recent = notes.filter(n => !pages.includes(n)).sort((a, b) => b.createdAt - a.createdAt).slice(0, 4), oldest = Math.min(...notes.map(n => n.createdAt))
-  return <main className="page"><header className="row between"><div><p className="sub">{new Date().toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long' })}</p><h1>{h < 5 ? 'Still up' : h < 12 ? 'Good morning' : h < 18 ? 'Good afternoon' : 'Good evening'}</h1></div><div className="row" style={{ gap: 8 }}>{inbox > 0 && <a className="chip" href="#/inbox" aria-label={`Inbox, ${pile(inbox, 'note')} to sort`} style={{ textDecoration: 'none' }}><Icon n="tray" s={20} />{inbox}</a>}<a className="round" href="#/settings" aria-label="Settings and backup"><Icon n="gear" /></a></div></header>
+  const h = new Date().getHours(), left = daily?.day === dayKey() ? daily.items.length - daily.done : 0, first = left > 0 ? notes.find(n => n.id === daily.items[daily.done]?.ids[0] && reviewable(n, now())) : undefined, pages = notes.filter(n => n.kind === 'page').sort((a, b) => b.updatedAt - a.updatedAt).slice(0, 2), recent = notes.filter(n => !pages.includes(n)).sort((a, b) => b.createdAt - a.createdAt).slice(0, 4), oldest = Math.min(...notes.map(n => n.createdAt))
+  return <main className="page today"><header className="row between"><div><p className="sub">{new Date().toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long' })}</p><h1>{h < 5 ? 'Still up' : h < 12 ? 'Good morning' : h < 18 ? 'Good afternoon' : 'Good evening'}</h1></div><div className="row" style={{ gap: 8 }}>{inbox > 0 && <a className="chip" href="#/inbox" aria-label={`Inbox, ${pile(inbox, 'note')} to sort`} style={{ textDecoration: 'none' }}><Icon n="tray" s={20} />{inbox}</a>}<a className="round" href="#/settings" aria-label="Settings and backup"><Icon n="gear" /></a></div></header>
     {active && sessionMs(active) > FORGOTTEN && <div className="tile ai stack" style={{ gap: 12 }}><p>The timer has been running for {dur(sessionMs(active))}. Did you forget to stop it?</p><div className="wrap"><button className="btn p" onClick={() => setFix(true)}>Set the real time</button><a className="btn" href="#/timer">Still reading</a></div></div>}
-    <section className="tile" style={{ padding: 0, overflow: 'hidden' }}><div style={{ position: 'relative' }}><button className="paper" onClick={() => startWriting()}>Start writing<i /></button><button className="round" aria-label="Speak a page" style={{ position: 'absolute', right: 14, bottom: 14, background: 'var(--bg)' }} onClick={() => startSpeaking()}><Icon n="mic" /></button></div>{pages.map(p => <a key={p.id} className="paperrow" href={'#/write/' + p.id}><span className="grow">{pageTitle(p)}</span><Icon n="edit" s={18} /></a>)}</section>
-    {books.length > 0 && <HabitCard book={reading} going={active?.bookId === reading?.id && !!active} onRead={async () => { await startSession(reading!); go('timer') }} />}
+    {(shared.state === 'login' || shared.state === 'different') && <a className="tile sync-alert" role="status" href="#/settings">
+      <strong>{shared.state === 'login' ? 'Sign in again to sync' : 'Library connection paused'}</strong><br />
+      Your edits are on this device. Open Settings →
+    </a>}
+    <section className="tile quick"><div className="quick-actions">
+      <button className="btn p" onClick={() => startWriting()}><Icon n="edit" />Write</button>
+      <button className="btn" aria-label="Speak a page" onClick={() => startSpeaking()}><Icon n="mic" />Speak</button>
+      <a className="btn" href="#/scan"><Icon n="cam" />Scan</a>
+    </div>{pages.map(p => <a key={p.id} className="paperrow" href={'#/write/' + p.id}><span className="grow">{pageTitle(p)}</span><Icon n="edit" s={18} /></a>)}</section>
+    <div className="today-book">{books.length > 0 && <HabitCard book={reading} going={active?.bookId === reading?.id && !!active} onRead={async () => { await startSession(reading!); go('timer') }} />}
     {reading ? <section className="hero"><Art book={reading.coverId ? undefined : reading} name={reading.coverId ? 'parthenon' : undefined} /><i /><div><a className="grow" href={'#/book/' + reading.id} style={{ color: '#fff', textDecoration: 'none' }}><h2 className="clamp" style={{ fontSize: 30, WebkitLineClamp: 2 }}>{reading.title}</h2><p style={{ fontSize: 14, color: '#DCE1F0', marginTop: 4 }}>{reading.percent}% read</p></a></div></section>
-      : <section className="hero"><Art name="parthenon" /><i /><div style={{ flexDirection: 'column', alignItems: 'stretch', textAlign: 'center' }}><h2>What are you reading?</h2><a className="btn" style={{ background: '#fff', color: '#161D3A' }} href="#/library/add">Add your first book</a></div></section>}
-    {left > 0 && <a className="tile row" href="#/rediscover" style={{ display: 'flex', gap: 16 }}><Arch book={bk.get(first?.bookId ?? '')} name={first?.bookId ? undefined : 'athena'} w={68} h={92} /><span className="grow"><span className="d clamp" style={{ fontSize: 20, lineHeight: 1.22, WebkitLineClamp: 3 }}>{first?.text ?? 'A question for you'}</span><span className="sub">{left} to rediscover today</span></span></a>}
+      : <section className="hero"><Art name="parthenon" /><i /><div style={{ flexDirection: 'column', alignItems: 'stretch', textAlign: 'center' }}><h2>What are you reading?</h2><a className="btn" style={{ background: '#fff', color: '#161D3A' }} href="#/library/add">Add your first book</a></div></section>}</div>
+    <div className="today-review"><div className="row between"><h2>Rediscover</h2><a className="backlink" href="#/letter"><Icon n="mail" s={19} />Daily email</a></div>
+    {left > 0 ? <a className="tile row" href="#/rediscover" style={{ display: 'flex', gap: 16 }}><Arch book={bk.get(first?.bookId ?? '')} name={first?.bookId ? undefined : 'athena'} w={68} h={92} /><span className="grow"><span className="d clamp" style={{ fontSize: 20, lineHeight: 1.22, WebkitLineClamp: 3 }}>{first?.text ?? 'A question for you'}</span><span className="sub">{left} to rediscover today</span></span></a> : <a className="tile" href="#/rediscover">Open daily review →</a>}</div>
     {shared.state !== 'ok' && shared.state !== 'saving' && shared.state !== 'starting' && notes.length > 4 && now() - Math.max(backed ?? 0, oldest) > 7 * DAY && <a className="tile ai" href="#/settings"><b style={{ fontWeight: 600 }}>{backed ? `Last backup was ${Math.floor((now() - backed) / DAY)} days ago` : 'Nothing is backed up yet'}</b><br /><span className="sub">These notes have not reached your other devices. Save a copy.</span></a>}
     {recent.length > 0 && <section className="stack" style={{ gap: 12 }}><h2>Lately</h2><div className="stack notes" style={{ gap: 12 }}>{recent.map(n => <NoteTile key={n.id} n={n} book={bk.get(n.bookId ?? '')} onOpen={() => setOpen(n.id)} />)}</div></section>}
     {fix && active && <SittingSheet s={active} onClose={() => setFix(false)} />}{open && <NoteSheet id={open} onClose={() => setOpen('')} />}</main>
@@ -68,14 +90,31 @@ function WriteRow({ book }: { book: string }) {
 function Library({ arg }: { arg?: string }) {
   const books = useBooks(), notes = useNotes() ?? [], [q, setQ] = useState(''), [f, setF] = useState<'all' | Status>('all'), [kind, setKind] = useState<Kind | 'all'>('all'), [open, setOpen] = useState(''), bk = useMemo(() => new Map(books.map(b => [b.id, b])), [books])
   const count = new Map<string, number>(); for (const n of notes) if (n.bookId) count.set(n.bookId, (count.get(n.bookId) ?? 0) + 1)
-  const found = useMemo(() => (q.trim() ? search(q, notes, bk) : kind !== 'all' ? [...notes].sort((a, b) => b.createdAt - a.createdAt) : []).filter(n => kind === 'all' || n.kind === kind), [q, notes, bk, kind])
-  const shown = books.filter(b => (f === 'all' || b.status === f) && (b.title + ' ' + b.author).toLowerCase().includes(q.trim().toLowerCase())).sort((a, b) => b.updatedAt - a.updatedAt), looking = !!q.trim() || kind !== 'all'
+  const results = useSearch(notes, bk, q.trim())
+  const engine = useMeaning(notes, q.trim())
+  const filter = (n: Note) => kind === 'all' || n.kind === kind
+  const found = (q.trim() ? results.notes : kind !== 'all' ? [...notes].sort((a, b) => b.createdAt - a.createdAt) : []).filter(filter)
+  const extra = useMemo(() => {
+    const hits = new Set(results.notes.map(n => n.id)), byId = new Map(notes.map(n => [n.id, n]))
+    return engine.matches.map(m => byId.get(m.id)).filter((n): n is Note => !!n && !hits.has(n.id) && filter(n))
+  }, [notes, results, engine.matches, kind])
+  const shown = q.trim() ? results.books : books.filter(b => f === 'all' || b.status === f).sort((a, b) => b.updatedAt - a.updatedAt)
+  const looking = !!q.trim() || kind !== 'all'
+  const [limit, setLimit] = useState(40)
+  useEffect(() => setLimit(40), [q, kind])
   return <main className="page"><header className="row between"><h1>Library</h1><button className="round" aria-label="Add a book" onClick={() => go('library/add')}><Icon n="plus" /></button></header>
-    <label className="search"><Icon n="search" s={20} /><input type="search" aria-label="Search books, quotes and thoughts" placeholder="Search books, quotes, thoughts" value={q} onChange={e => setQ(e.target.value)} /></label>
+    <label className="search"><Icon n="search" s={20} /><input type="search" aria-label="Search books, quotes and thoughts" spellCheck={false} autoComplete="off" maxLength={240} placeholder="Search books, quotes, thoughts" value={q} onChange={e => setQ(e.target.value)} /></label>
+    {results.suggestions.length > 0 && <div className="wrap suggestions"><span className="sub">Try</span>
+      {results.suggestions.map(word => <button key={word} className="chip" onClick={() => setQ(word)}>{word}</button>)}</div>}
+    <MeaningControls engine={engine} />
     <div className="scroll">{looking ? <><button className="chip" aria-pressed={kind === 'all'} onClick={() => setKind('all')}>Everything</button>{(Object.keys(KINDS) as Kind[]).filter(k => k === kind || notes.some(n => n.kind === k)).map(k => <button key={k} className="chip" aria-pressed={kind === k} onClick={() => setKind(k)}>{KINDS[k]}</button>)}</> : <>{([['all', 'All'], ['reading', 'Reading'], ['finished', 'Finished'], ['next', 'Next']] as const).map(([k, l]) => <button key={k} className="chip" aria-pressed={f === k} onClick={() => setF(k)}>{l}</button>)}{notes.some(n => n.kind === 'page') && <button className="chip" onClick={() => setKind('page')}>My pages</button>}{notes.some(n => n.kind === 'model') && <button className="chip" onClick={() => setKind('model')}>Mental models</button>}{notes.some(n => n.kind === 'principle') && <button className="chip" onClick={() => setKind('principle')}>Principles</button>}</>}</div>
     {kind === 'all' && shown.length > 0 && <div className="arcade">{shown.map(b => <a key={b.id} className="arch-link" href={'#/book/' + b.id}><Arch book={b} /><span className="d clamp" style={{ WebkitLineClamp: 2 }}>{b.title}</span><span className="sub" style={{ fontSize: 13 }}>{count.get(b.id) ? pile(count.get(b.id)!, 'note') : b.status === 'next' ? 'Up next' : 'No notes yet'}</span></a>)}</div>}
-    {looking && <section className="stack notes" style={{ gap: 12 }}>{found.slice(0, 80).map(n => <NoteTile key={n.id} n={n} book={bk.get(n.bookId ?? '')} onOpen={() => setOpen(n.id)} />)}</section>}
-    {looking && !found.length && !(kind === 'all' && shown.length) && <p className="sub">Nothing matches. Try one word, an author or a tag.</p>}
+    {looking && <p className="sub" role="status">{results.busy ? 'Searching…' : found.length + (found.length === 1 ? ' note' : ' notes')}{extra.length ? ' · ' + extra.length + ' by meaning' : ''}</p>}
+    {extra.length > 0 && <details className="semantic-results" open={!found.length}><summary>Related by meaning · {extra.length}</summary>
+      <div className="stack notes">{extra.map(n => <NoteTile key={n.id} n={n} book={bk.get(n.bookId ?? '')} onOpen={() => setOpen(n.id)} />)}</div></details>}
+    {looking && <section className="stack notes" style={{ gap: 12 }}>{found.slice(0, limit).map(n => <NoteTile key={n.id} n={n} book={bk.get(n.bookId ?? '')} onOpen={() => setOpen(n.id)} />)}</section>}
+    {found.length > limit && <button className="btn" onClick={() => setLimit(limit + 40)}>Show more</button>}
+    {looking && !results.busy && !engine.progress && !found.length && !extra.length && !(kind === 'all' && shown.length) && <p className="sub">Nothing matches. Try one word, an author or a tag.</p>}
     {!books.length && !looking && <div className="tile ai stack"><p>Your shelves are empty. Add a book, or bring in the highlights you already have on Kindle.</p><div className="wrap"><button className="btn p" onClick={() => go('library/add')}>Add a book</button><a className="btn" href="#/kindle">Import from Kindle</a></div></div>}
     {books.length > 0 && !looking && <a className="btn" href="#/kindle">Import from Kindle</a>}
     {arg === 'add' && <AddBook onClose={() => go('library', true)} />}{open && <NoteSheet id={open} onClose={() => setOpen('')} />}</main>
@@ -120,27 +159,46 @@ function Timer() {
 }
 
 function Rediscover() {
-  const [d, setD] = useState<{ items: Daily[]; done: number } | null>(null), notes = useNotes(), books = useBooks(), [msg, setMsg] = useState('Show me this again'), [open, setOpen] = useState(''), bk = new Map(books.map(b => [b.id, b])); useEffect(() => { void today().then(setD) }, [])
+  const [d, setD] = useState<Deck | null>(null), notes = useNotes(), books = useBooks()
+  const [msg, setMsg] = useState(''), [open, setOpen] = useState(''), [busy, setBusy] = useState(false)
+  const bk = new Map(books.map(b => [b.id, b]))
+  useEffect(() => { void today().then(setD) }, [])
+  const it = d?.items[d.done], ns = (it?.ids ?? []).map(i => notes?.find(n => n.id === i))
+    .filter((n): n is Note => !!n && reviewable(n, now())), n = ns[0], book = bk.get(n?.bookId ?? '')
   if (!d || !notes) return null
-  const it = d.items[d.done], ns = (it?.ids ?? []).map(i => notes.find(n => n.id === i)).filter((n): n is Note => !!n), n = ns[0], book = bk.get(n?.bookId ?? '')
-  const next = async (days: number, w: string) => { for (const x of ns) await db.notes.update(x.id, { due: now() + days * DAY - 4 * 36e5, seenAt: now(), updatedAt: now() }); const v = { ...d, done: d.done + 1 }; await setSetting('daily', { ...v, day: dayKey() }); const s = await getSetting<string[]>('reviewed', []); if (!s.includes(dayKey())) await setSetting('reviewed', [...s, dayKey()]); setD(v); setMsg(`Back ${w}. And this one?`) }
-  return <main className="page"><header className="row between"><h1>Rediscover</h1>{it && <span className="sub" style={{ fontSize: 15 }}>{d.done + 1} of {d.items.length}</span>}</header>
-    {it ? <><article className="card9" key={d.done}><Art book={book?.coverId ? undefined : book} name={book && !book.coverId ? undefined : it.ids.length ? 'athena' : 'parthenon'} /><div><p style={{ color: 'var(--gold)', fontWeight: 600, fontSize: 15 }}>{it.kind}</p>{it.text && <p className="d" style={{ fontSize: 25, lineHeight: 1.25 }}>{it.text}</p>}{ns.map(x => <button key={x.id} style={{ textAlign: 'left' }} onClick={() => setOpen(x.id)}><span className="pre" style={{ display: 'block', fontFamily: x.kind === 'quote' ? 'var(--didot)' : undefined, fontSize: ns.length > 1 ? 19 : x.text.length > 180 ? 19 : x.kind === 'quote' ? 25 : 21, lineHeight: 1.3 }}>{x.text}</span><span className="sub">{x.kind === 'quote' ? [bk.get(x.bookId ?? '')?.author, bk.get(x.bookId ?? '')?.title, x.loc].filter(Boolean).join(', ') || 'Quote' : 'You' + (bk.get(x.bookId ?? '') ? ', while reading ' + bk.get(x.bookId!)!.title : '')}</span></button>)}{!it.text && !ns.length && <p>This note was deleted.</p>}
-      {n && <div className="row" style={{ marginTop: 'auto', justifyContent: 'flex-end' }}><button className="chip" style={{ background: 'var(--bg)' }} onClick={() => { void editNote(n.id, { archived: 1 }); void next(3650, 'never'); setMsg('Archived. And this one?') }}>Archive</button><button className="round" aria-label="Favourite" aria-pressed={!!n.fav} style={n.fav ? { background: '#6B2438', color: '#fff' } : { background: 'var(--bg)' }} onClick={() => void editNote(n.id, { fav: n.fav ? 0 : 1 })}><Icon n="heart" fill={!!n.fav} /></button></div>}</div></article>
-      <div style={{ maxWidth: 440, width: '100%', margin: '0 auto' }}><p className="sub" role="status" style={{ marginBottom: 10, fontSize: 15 }}>{it.ids.length ? msg : 'Write a few lines, or answer it in your head'}</p>{it.ids.length ? <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4,1fr)', gap: 8 }}>{([['Day', 1, 'tomorrow'], ['Week', 7, 'next week'], ['Month', 30, 'next month'], ['Year', 365, 'next year']] as const).map(([l, k, w]) => <button key={l} className="btn" style={{ padding: 0 }} onClick={() => void next(k, w)}>{l}</button>)}</div> : <div className="row"><button className="btn p grow" onClick={async () => { const p = await addNote({ kind: 'page', origin: 'typed', title: it.text, doc: { type: 'doc', content: [{ type: 'paragraph' }] } }); go('write/' + p.id) }}><Icon n="edit" />Write an answer</button><button className="btn" onClick={() => void next(0, 'soon')}>Next</button></div>}</div></>
-      : <div className="card9"><Art name="aeneid" /><div><h2>{d.items.length ? 'That is all nine for today' : 'Nothing to rediscover yet'}</h2><p className="sub" style={{ fontSize: 16 }}>{d.items.length ? 'A new set is waiting tomorrow.' : 'Save a few quotes and thoughts, and they will start coming back to you here.'}</p>{d.items.length > 0 && d.items.length < 9 && <p className="sub">Your set is short because the library is young. It grows to nine.</p>}</div></div>}
+  const next = async (answer: Parameters<typeof advance>[1]) => {
+    if (busy) return
+    setBusy(true)
+    try {
+      const result = await advance(d, answer)
+      if (!result) { setD(await today()); setMsg('Review refreshed.'); return }
+      setD(result.next)
+      setMsg(Number.isFinite(result.earliest) ? 'Next due ' + new Date(result.earliest).toLocaleDateString(undefined,
+        { day: 'numeric', month: 'short', year: 'numeric' }) + '.' : answer === 'archive' ? 'Archived.' : '')
+    } catch { toast('Could not save review. Please try again.') }
+    finally { setBusy(false) }
+  }
+  return <main className="page review-page"><header className="row between"><h1>Rediscover</h1>{it && <span className="sub" style={{ fontSize: 15 }}>{d.done + 1} of {d.items.length}</span>}</header><ReviewTabs />
+    {it ? <><article className="card9" key={d.done}><Art book={book?.coverId ? undefined : book} name={book && !book.coverId ? undefined : it.ids.length ? 'athena' : 'parthenon'} /><div><p style={{ color: 'var(--gold)', fontWeight: 600, fontSize: 15 }}>{it.kind}</p>{it.text && <p className="d" style={{ fontSize: 25, lineHeight: 1.25 }}>{it.text}</p>}{ns.map(x => <button key={x.id} style={{ textAlign: 'left' }} onClick={() => setOpen(x.id)}><span className="pre" style={{ display: 'block', fontFamily: x.kind === 'quote' ? 'var(--didot)' : undefined, fontSize: ns.length > 1 ? 19 : x.text.length > 180 ? 19 : x.kind === 'quote' ? 25 : 21, lineHeight: 1.3 }}>{x.text}</span><span className="sub">{x.kind === 'quote' ? [bk.get(x.bookId ?? '')?.author, bk.get(x.bookId ?? '')?.title, x.loc].filter(Boolean).join(', ') || 'Quote' : 'You' + (bk.get(x.bookId ?? '') ? ', while reading ' + bk.get(x.bookId!)!.title : '')}</span></button>)}{!it.text && !ns.length && <p>Already reviewed or no longer available.</p>}
+      {n && <div className="wrap review-tools">
+        <button className="chip" aria-pressed={!!n.important} onClick={() => void db.notes.update(n.id,
+          { important: !n.important, importantAt: Math.max(now(), (n.importantAt ?? 0) + 1) })}>
+          <Icon n="star" s={18} fill={!!n.important} />Important</button>
+        {ns.length === 1 && <button className="chip" disabled={busy} onClick={() => void next('archive')}>Archive</button>}
+        <button className="round" aria-label="Favourite" aria-pressed={!!n.fav} style={n.fav ? { background: '#6B2438', color: '#fff' } : { background: 'var(--bg)' }} onClick={() => void editNote(n.id, { fav: n.fav ? 0 : 1 })}><Icon n="heart" fill={!!n.fav} /></button>
+      </div>}</div></article>
+      <div className="stack recall">
+        <p className="sub" role="status">{msg} {n ? ns.length > 1 ? 'Rate both together. Important marks the first.' : n.important ? 'Important ideas get priority.' : 'How well did you remember this?' : ''}</p>
+        {n ? <>
+          <div className="row">{(['Forgotten', 'Remembered'] as const).map(a =>
+            <button key={a} className={'btn grow' + (a === 'Remembered' ? ' p' : '')} disabled={busy} onClick={() => void next(a)}>{a}</button>)}</div>
+          <details key={d.done}><summary>Choose an interval instead</summary>
+            <div className="wrap">{([['Day', 1], ['Week', 7], ['Month', 30], ['Year', 365]] as const).map(([l, k]) =>
+              <button key={l} className="chip" disabled={busy} onClick={() => void next(k)}>{l}</button>)}</div></details>
+        </> : !it.text ? <button className="btn" onClick={() => void next('skip')}>Next</button> :
+        <div className="row"><button className="btn p grow" onClick={async () => { const p = await addNote({ kind: 'page', origin: 'typed', title: it.text, doc: { type: 'doc', content: [{ type: 'paragraph' }] } }); go('write/' + p.id) }}><Icon n="edit" />Write an answer</button><button className="btn" onClick={() => void next('skip')}>Next</button></div>}</div></>
+      : <div className="card9"><Art name="aeneid" /><div><h2>{d.items.length ? 'That’s all for today' : 'Nothing to rediscover yet'}</h2><p className="sub" style={{ fontSize: 16 }}>{d.items.length ? 'A new set is waiting tomorrow.' : 'Save a few quotes and thoughts, and they will start coming back to you here.'}</p><p role="status" className="sub">{msg}</p><a className="backlink" href="#/connect">Explore connections →</a></div></div>}
     {open && <NoteSheet id={open} onClose={() => setOpen('')} />}</main>
-}
-
-function Connect() {
-  const books = useBooks(), notes = useNotes() ?? [], [sel, setSel] = useState(''), [open, setOpen] = useState('')
-  const per = new Map<string, Map<string, number>>(); for (const n of notes) if (n.bookId) for (const t of n.tags) { const m = per.get(t) ?? new Map(); m.set(n.bookId, (m.get(n.bookId) ?? 0) + 1); per.set(t, m) }
-  const themes = [...per].sort((a, b) => b[1].size - a[1].size || [...b[1].values()].reduce((x, y) => x + y) - [...a[1].values()].reduce((x, y) => x + y)).slice(0, 6), used = books.filter(b => themes.some(([, m]) => m.has(b.id))).sort((a, b) => themes.filter(([, m]) => m.has(b.id)).length - themes.filter(([, m]) => m.has(a.id)).length).slice(0, 7), cur = sel || themes[0]?.[0]
-  const ring = (i: number, k: number, r: number, o = 0) => { const a = (i / k) * Math.PI * 2 - Math.PI / 2 + o; return [50 + Math.cos(a) * r * .92, 49 + Math.sin(a) * r] }
-  const bp = new Map(used.map((b, i) => [b.id, ring(i, used.length, 40)])), tp = new Map(themes.map(([t], i) => [t, ring(i, themes.length, themes.length > 1 ? 18 : 0, Math.PI / Math.max(3, used.length))])), bk = new Map(books.map(b => [b.id, b]))
-  if (!themes.length) return <main className="page"><h1>Connections</h1><div className="card9"><Art name="ethics" /><div><h2>No threads yet</h2><p className="sub" style={{ fontSize: 16 }}>Once two books share a tag, they meet here.</p></div></div></main>
-  return <main className="page"><header><h1>Connections</h1><p className="sub" style={{ marginTop: 6, fontSize: 15 }}>Pick a theme to see which books meet there</p></header><div className="graph"><svg aria-hidden viewBox="0 0 100 100" preserveAspectRatio="none">{themes.flatMap(([t, m]) => [...m.keys()].filter(b => bp.has(b)).map(b => <line key={t + b} x1={tp.get(t)![0]} y1={tp.get(t)![1]} x2={bp.get(b)![0]} y2={bp.get(b)![1]} vectorEffect="non-scaling-stroke" strokeWidth={t === cur ? 2 : 1.2} stroke={t === cur ? '#C39A3E' : 'var(--line)'} />))}</svg>{used.map(b => <a key={b.id} href={'#/book/' + b.id} style={{ left: bp.get(b.id)![0] + '%', top: bp.get(b.id)![1] + '%' }}><Arch book={b} w={54} h={70} /><span className="clamp" style={{ WebkitLineClamp: 2, background: 'var(--bg)', borderRadius: 6, padding: '0 4px' }}>{b.title}</span></a>)}{themes.map(([t]) => <button key={t} aria-pressed={t === cur} style={{ left: tp.get(t)![0] + '%', top: tp.get(t)![1] + '%' }} onClick={() => setSel(t)}>{t}</button>)}</div>
-    <section className="stack notes" style={{ gap: 12 }}><div className="wide"><h2>{cur}</h2><p className="sub">{pile(notes.filter(n => n.tags.includes(cur)).length, 'note')} across {pile(per.get(cur)!.size, 'book')}</p></div>{notes.filter(n => n.tags.includes(cur)).sort((a, b) => b.stars - a.stars || b.createdAt - a.createdAt).slice(0, 20).map(n => <NoteTile key={n.id} n={n} book={bk.get(n.bookId ?? '')} onOpen={() => setOpen(n.id)} />)}</section>{open && <NoteSheet id={open} onClose={() => setOpen('')} />}</main>
 }
 
 function Inbox() {
@@ -156,14 +214,44 @@ function Kindle() {
     <section className="stack">{[['From the Kindle app', 'Open the book or PDF, tap the notebook icon, then Share, and email it to yourself. Save the attached file, then choose it above. This is the route for PDFs you sent to Kindle.'], ['From the web', 'In Safari open read.amazon.com/notebook, pick a book, select all, copy, and paste above. Amazon shows only books bought or borrowed there, and publishers may cut long highlights short.'], ['From a Kindle e-reader', 'Plug it into the ThinkPad and take My Clippings.txt from the documents folder. It holds every highlight made on that device, from any source.']].map(([h, p]) => <div key={h}><h2 style={{ fontSize: 22 }}>{h}</h2><p style={{ marginTop: 6 }}>{p}</p></div>)}<a className="btn" href="https://read.amazon.com/notebook" target="_blank" rel="noreferrer">Open the Kindle notebook page</a></section></main>
 }
 
-function useSync() { const [, f] = useState(0); useEffect(() => { const l = () => f(x => x + 1); sync.subs.add(l); return () => { sync.subs.delete(l) } }, []); return { state: sync.state, at: sync.at } }
+function useSync() { const [, f] = useState(0); useEffect(() => { const l = () => f(x => x + 1); sync.subs.add(l); return () => { sync.subs.delete(l) } }, []); return { state: sync.state, at: sync.at, held: sync.held } }
+function LibraryAccess() {
+  const shared = useSync(), [confirmed, setConfirmed] = useState(false)
+  const remote = sync.remote
+  useEffect(() => setConfirmed(false), [remote])
+  return <section className="stack" style={{ gap: 12 }}><h2>Your library, everywhere</h2>
+    <p role="status">{{ ok: 'Up to date. Last checked at ' + new Date(shared.at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) + '.' +
+      (shared.held ? ` Email choices, ratings or Important marks on ${pile(shared.held, 'note')} are only on this device until the server is updated.` : ''),
+      saving: 'Saving your changes.', starting: 'Opening the shared library.',
+      offline: 'Cannot connect. Changes stay here until you reconnect.',
+      login: 'Sign in again to sync. Your offline edits stay here. Keep this site’s data.',
+      different: 'Sync paused. This device and the server have not been matched. No notes will be uploaded.',
+      failed: 'The shared library could not be reached. Changes stay here. We’ll retry shortly.',
+      none: 'This copy of the app is not shared. Its library stays on this device.' }[shared.state]}</p>
+    {shared.state === 'different' && <div className="tile stack pre">
+      <p>Device library · {sync.local || 'Local only'}<br />Server library · {remote || 'Missing or unavailable'}</p>
+      <p>Make a backup below before changing anything. Keep using this device offline or reconnect to the original library.</p>
+      {!sync.local && remote && <>
+        <label className="row letter-check"><input type="checkbox" checked={confirmed} onChange={e => setConfirmed(e.target.checked)} />
+          I want to combine all local entries and recordings with this shared library. Newer edits win.</label>
+        <button className="btn p" disabled={!confirmed} onClick={() => void connectLibrary(remote)}>Connect and combine</button></>}
+    </div>}
+    {['login', 'offline', 'failed'].includes(shared.state) && <a className="btn p" href="./api/login">Sign in again</a>}
+    {shared.state !== 'none' && <button className="btn" onClick={() => void syncNow()}>Check now</button>}
+    {shared.state === 'ok' && <form action="./api/login" method="post">
+      <p className="sub">Signing out stops sync. Notes stay readable on this device.</p>
+      <button className="chip" name="logout" value="1">Sign out of sync</button>
+    </form>}
+  </section>
+}
 function Settings() {
-  const notes = useNotes() ?? [], books = useBooks(), model = useLiveQuery(() => getSetting('model', 'base')) ?? 'base', theme = useLiveQuery(() => getSetting('theme', 'auto')) ?? 'auto', backed = useLiveQuery(() => getSetting('backedUpAt', 0)) ?? 0, [file, setFile] = useState<File | null>(null), [busy, setBusy] = useState(''), [disk, setDisk] = useState(''), up = useRef<HTMLInputElement>(null), speech = useSpeechState(), shared = useSync(), tidy = useLiveQuery(() => getSetting('tidy', true)) ?? true, goal = useLiveQuery(() => getSetting('goal', GOAL)) ?? GOAL, [aim, setAim] = useState(false)
+  const notes = useNotes() ?? [], books = useBooks(), model = useLiveQuery(() => getSetting('model', 'base')) ?? 'base', theme = useLiveQuery(() => getSetting('theme', 'auto')) ?? 'auto', backed = useLiveQuery(() => getSetting('backedUpAt', 0)) ?? 0, [file, setFile] = useState<File | null>(null), [busy, setBusy] = useState(''), [disk, setDisk] = useState(''), up = useRef<HTMLInputElement>(null), speech = useSpeechState(), tidy = useLiveQuery(() => getSetting('tidy', true)) ?? true, goal = useLiveQuery(() => getSetting('goal', GOAL)) ?? GOAL, [aim, setAim] = useState(false)
   useEffect(() => { void (async () => { const p = await navigator.storage?.persisted?.(), e = await navigator.storage?.estimate?.(); setDisk(`${((e?.usage ?? 0) / 1e6).toFixed(0)} MB used. ${p ? 'The device has promised not to clear it.' : 'Add the app to your home screen so the device keeps it.'}`) })() }, [notes.length])
   return <main className="page"><h1>Settings</h1>
-    <section className="stack" style={{ gap: 12 }}><h2>Your library, everywhere</h2><p role="status">{{ ok: `Up to date${shared.at ? ', checked ' + new Date(shared.at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) : ''}.`, saving: 'Saving your changes.', starting: 'Opening the shared library.', offline: 'You are offline. Changes are kept here and shared when you are back.', failed: 'The shared library could not be reached. Changes are kept here and tried again shortly.', none: 'This copy of the app is not shared. Its library stays on this device.' }[shared.state]}</p>{shared.state !== 'none' && <><p className="sub">Anyone who opens this address sees and can change this library. Keep the link to yourself.</p><button className="btn" onClick={() => void syncNow()}>Check now</button></>}</section>
+    <LibraryAccess />
     <section className="stack" style={{ gap: 12 }}><h2>Your habit</h2><p>{goal.minutes} minutes a day, {goal.days} days a week.</p><button className="btn" onClick={() => setAim(true)}>Change goal or reminder</button>{aim && <GoalSheet onClose={() => setAim(false)} />}</section>
-    <section className="stack" style={{ gap: 12 }}><h2>Backup</h2><p>{pile(books.length, 'book')} and {pile(notes.length, 'note')}. {backed ? `Last saved ${new Date(backed).toLocaleDateString()}.` : ''}</p>{file ? <button className="btn p" onClick={async () => { try { if (await saveBackup(file)) { setFile(null); toast('Backup saved') } } catch { toast('The backup could not be saved') } }}>Save {file.name}</button> : <button className="btn p" disabled={!!busy} onClick={async () => { setBusy('Packing'); try { setFile(await makeBackup()) } catch { toast('The backup could not be made') } setBusy('') }}>{busy || 'Make a backup'}</button>}<p className="sub">One zip with everything: Markdown, a CSV, your recordings and photos.</p>
+    <a className="btn" href="#/letter"><Icon n="mail" />Daily email and preview</a>
+    <section className="stack" style={{ gap: 12 }}><h2>Backup</h2><p>{pile(books.length, 'book')} and {pile(notes.length, 'note')}. {backed ? `Last saved ${new Date(backed).toLocaleDateString()}.` : ''}</p>{file ? <button className="btn p" onClick={async () => { try { if (await saveBackup(file)) { setFile(null); toast('Backup saved') } } catch { toast('The backup could not be saved') } }}>Save {file.name}</button> : <button className="btn p" disabled={!!busy} onClick={async () => { setBusy('Packing'); try { setFile(await makeBackup()) } catch { toast('The backup could not be made') } setBusy('') }}>{busy || 'Make a backup'}</button>}<p className="sub">Includes Markdown, CSV and available recordings and photos. Sign in to fetch media that is only on the server.</p>
       <input ref={up} type="file" accept=".zip,application/zip" hidden onChange={async e => { const f = e.target.files?.[0]; if (!f) return; try { const n = await restore(f); toast(n ? `${pile(n, 'item')} brought in` : 'Already up to date') } catch (x: any) { toast(x.message ?? 'That file could not be read') } e.target.value = '' }} /><button className="btn" onClick={() => up.current?.click()}>Bring in a backup</button><p className="sub">This merges, and the newer version of each note wins.</p><a className="btn" href="#/print">Print, or save as PDF</a></section>
     <section className="stack" style={{ gap: 12 }}><h2>Voice</h2><div className="seg" role="group" aria-label="Speech model">{([['base', 'Quick, 77 MB'], ['small', 'Sharper, 249 MB']] as const).map(([k, l]) => <button key={k} aria-pressed={model === k} onClick={() => void setSetting('model', k)}>{l}</button>)}</div><p className="sub">{speech || 'English. Downloaded once, then it works offline and nothing you say leaves the device. Try Sharper on the iPhone Air, and stay on Quick on the iPad.'}</p><label className="row between" style={{ minHeight: 44 }}><span>Leave out “you know”, “like” and “yeah”</span><input type="checkbox" checked={tidy} onChange={e => void setSetting('tidy', e.target.checked)} style={{ width: 24, height: 24, accentColor: 'var(--blue)' }} /></label><p className="sub">While speaking, say “new paragraph” to start one, and “quote” and “end quote” around a line to set it as a quote. Your recording is always kept as you said it.</p></section>
     <section className="stack" style={{ gap: 12 }}><h2>Look</h2><div className="seg" role="group" aria-label="Theme">{[['auto', 'Automatic'], ['light', 'Marble'], ['dark', 'Night']].map(([k, l]) => <button key={k} aria-pressed={theme === k} onClick={() => void setSetting('theme', k)}>{l}</button>)}</div></section>
@@ -176,17 +264,24 @@ function Print() {
 
 function Nav({ on, book }: { on: string; book?: string }) {
   const T = ({ k, l, i, h }: { k: string; l: string; i: IconName; h: string }) => <a href={'#/' + h} aria-current={on === k ? 'page' : undefined}><Icon n={i} />{l}</a>
-  return <nav className="tabs" aria-label="Main"><span className="d brand">Mnemosyne</span><T k="today" l="Today" i="home" h="" /><T k="library" l="Library" i="lib" h="library" /><button className="mic" aria-label="Write" onClick={() => startWriting(book)}><Icon n="edit" s={28} /></button><T k="rediscover" l="Rediscover" i="rev" h="rediscover" /><T k="connect" l="Connect" i="link" h="connect" /></nav>
+  return <nav className="tabs" aria-label="Main"><span className="d brand">Mnemosyne</span><T k="today" l="Today" i="home" h="" /><T k="library" l="Library" i="lib" h="library" /><button className="mic" aria-label="Write" onClick={() => startWriting(book)}><Icon n="edit" s={28} /></button><T k="rediscover" l="Rediscover" i="rev" h="rediscover" /><T k="connect" l="Connect" i="link" h="connect" /><a className="desktop-settings" aria-current={on === 'settings' ? 'page' : undefined} href="#/settings"><Icon n="gear" />Settings</a></nav>
 }
 function Running() { const s = useActive(); useTick(!!s && !s.pausedAt); return s ? <a className="now" href="#/timer" aria-label="Open the reading timer"><Icon n={s.pausedAt ? 'pause' : 'play'} s={16} fill={!s.pausedAt} />{clock(sessionMs(s))}</a> : null }
 function App() {
   const [r = '', a, b] = useRoute(), theme = useLiveQuery(() => getSetting('theme', 'auto'))
   useEffect(() => { if (theme) document.documentElement.dataset.theme = theme }, [theme]); useEffect(() => { scrollTo(0, 0) }, [r])
   const bare = ['capture', 'scan', 'timer', 'write'].includes(r), id = a && a !== '-' ? a : undefined
-  return <>{r === 'library' ? <Library arg={a} /> : r === 'book' && a ? <BookPage id={a} after={b === 'after'} /> : r === 'reading' ? <Reading key={a} bookArg={id} /> : r === 'story' ? <Story /> : r === 'gather' && a ? <Gather key={a + b} a={a} b={b} /> : r === 'timer' ? <Timer /> : r === 'capture' ? <Capture key={a + '/' + b} bookArg={id} parentArg={b} /> : r === 'write' ? <Suspense fallback={null}><Write id={a} bookArg={b} /></Suspense> : r === 'scan' ? <Scan bookArg={id} pageArg={b} /> : r === 'rediscover' ? <Rediscover /> : r === 'connect' ? <Connect /> : r === 'inbox' ? <Inbox /> : r === 'kindle' ? <Kindle /> : r === 'settings' ? <Settings /> : r === 'print' ? <Print /> : <Today />}{!bare && <><Running /><Nav book={r === 'book' ? a : undefined} on={r === 'book' || r === 'kindle' ? 'library' : ['', 'reading', 'story', 'gather'].includes(r) ? 'today' : r} /></>}<Toaster /></>
+  return <>{r === 'library' ? <Library arg={a} /> : r === 'book' && a ? <BookPage id={a} after={b === 'after'} /> : r === 'reading' ? <Reading key={a} bookArg={id} /> : r === 'story' ? <Story /> : r === 'gather' && a ? <Gather key={a + b} a={a} b={b} /> : r === 'timer' ? <Timer /> : r === 'capture' ? <Capture key={a + '/' + b} bookArg={id} parentArg={b} /> : r === 'write' ? <Suspense fallback={null}><Write id={a} bookArg={b} /></Suspense> : r === 'scan' ? <Scan bookArg={id} pageArg={b} /> : r === 'letter' ? <Letter /> : r === 'original' && a ? <Original key={a} id={a.replace(/%3A/gi, ':')} /> : r === 'unsubscribe' && a ? <Unsubscribe key={a} token={a} /> : r === 'rediscover' ? <Rediscover /> : r === 'connect' ? <Suspense fallback={<main className="page">Loading connections…</main>}><Connect key={a} initial={a} /></Suspense> : r === 'inbox' ? <Inbox /> : r === 'kindle' ? <Kindle /> : r === 'settings' ? <Settings /> : r === 'print' ? <Print /> : <Today />}{!bare && <><Running /><Nav book={r === 'book' ? a : undefined} on={['letter', 'original', 'unsubscribe'].includes(r) ? 'rediscover' : r === 'book' || r === 'kindle' ? 'library' : ['', 'reading', 'story', 'gather'].includes(r) ? 'today' : r} /></>}<Toaster /></>
 }
-setTimeout(() => void import('./write'), 1200) // so the first page opens at once
-document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') void transcribeWaiting() }); addEventListener('online', () => void transcribeWaiting())
-// Recover first: a capture screen opened at launch starts its own draft, which must not be mistaken for a lost one.
-void recoverDrafts().catch(console.error).finally(() => { createRoot(document.getElementById('root')!).render(<StrictMode><App /></StrictMode>); void transcribeWaiting(); startSync(); setTimeout(refreshReminder, 6000); navigator.serviceWorker?.addEventListener('message', e => { if (/^#\//.test(e.data?.go)) location.hash = e.data.go }); void navigator.storage?.persist?.() })
+// A stop link must not start sync, recover drafts or download a library.
+const stopToken = location.hash.match(/^#\/unsubscribe\/([^/]+)$/)?.[1]
+if (stopToken) {
+  createRoot(document.getElementById('root')!).render(<Unsubscribe token={stopToken} />)
+  addEventListener('hashchange', () => location.reload(), { once: true })
+} else {
+  setTimeout(() => void import('./write'), 1200) // so the first page opens at once
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') void transcribeWaiting() }); addEventListener('online', () => void transcribeWaiting())
+  // Recover first: a capture screen opened at launch starts its own draft, which must not be mistaken for a lost one.
+  void recoverDrafts().catch(console.error).finally(() => { createRoot(document.getElementById('root')!).render(<StrictMode><App /></StrictMode>); void transcribeWaiting(); startSync(); setTimeout(refreshReminder, 6000); navigator.serviceWorker?.addEventListener('message', e => { if (/^#\//.test(e.data?.go)) location.hash = e.data.go }); void navigator.storage?.persist?.() })
+}
 export type { Session }

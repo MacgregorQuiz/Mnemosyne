@@ -1,5 +1,6 @@
 import { zip, unzip, strToU8, strFromU8 } from 'fflate'
 import { db, ensureMedia, KINDS, setSetting, now, dayKey, type Book, type Note, type Session, type Clip } from './db'
+import { mergeNote } from './letter'
 import { pageTitle, toMarkdown } from './page-doc'
 const ext = (t: string) => /png/.test(t) ? 'png' : /jpe?g/.test(t) ? 'jpg' : /webm/.test(t) ? 'webm' : /mp4|m4a|aac/.test(t) ? 'm4a' : 'bin'
 const safe = (s: string) => s.replace(/[^\p{L}\p{N} _-]+/gu, '').trim().slice(0, 60) || 'Untitled'
@@ -31,8 +32,13 @@ export async function restore(file: Blob) {
   const d = JSON.parse(strFromU8(raw)); if (d.app !== 'mnemosyne' || !Array.isArray(d.notes)) throw new Error('This is not a Mnemosyne backup'); let count = 0
   await db.transaction('rw', [db.books, db.notes, db.sessions, db.media, db.settings, db.clips], async () => {
     const merge = async <T extends { id: string; updatedAt: number }>(t: any, rows: T[]) => { for (const r of rows) { const have: T | undefined = await t.get(r.id); if (!have || r.updatedAt > have.updatedAt) { await t.put(r); count++ } } }
-    await merge<Book>(db.books, d.books); await merge<Note>(db.notes, d.notes); await merge<Session>(db.sessions, d.sessions.filter((s: Session) => s.endedAt)); await merge<Clip>(db.clips, d.clips ?? [])
+    await merge<Book>(db.books, d.books)
+    for (const note of d.notes as Note[]) {
+      const have = await db.notes.get(note.id), merged = have ? mergeNote(have, note) : note
+      if (merged !== have) { await db.notes.put(merged); count++ }
+    }
+    await merge<Session>(db.sessions, d.sessions.filter((s: Session) => s.endedAt)); await merge<Clip>(db.clips, d.clips ?? [])
     for (const m of d.media) if (z[m.file] && !await db.media.get(m.id)) await db.media.put({ id: m.id, type: m.type, createdAt: m.createdAt, data: z[m.file].slice().buffer })
-    for (const s of d.settings ?? []) if (!await db.settings.get(s.key)) await db.settings.put(s)
+    for (const s of d.settings ?? []) if (['rejected', 'model', 'goal'].includes(s.key) && !await db.settings.get(s.key)) await db.settings.put(s)
   }); return count
 }

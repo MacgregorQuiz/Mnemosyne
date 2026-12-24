@@ -1,0 +1,33 @@
+# Search, review and connections
+
+## Local processing
+
+The word index uses [MiniSearch 7.3.0](https://github.com/lucaong/minisearch) (MIT) in a web worker. A browser that cannot start the worker runs the same index in the page. Queries require every term, with prefix and spelling tolerance. Matches include archived entries and the inbox so deliberate search can still find them. Suggestions come from this index. Closing Library drops the index. Search terms never go into the URL, sync, backups or a remote service.
+
+Semantic search starts off. It needs a secure context such as HTTPS or loopback, Cache Storage, Web Crypto, workers and WebAssembly. The button authorizes a download for this browser profile. It contacts Hugging Face and its file delivery network for four public assets. Those hosts can see the request and IP address. The requests omit credentials and referrers. The application serves the existing ONNX engine locally. Allow about 24 MB for the model and 14 MB for the shared engine, plus inference memory. There is no hosted inference key or server installation.
+
+- [Transformers.js 4.3.2](https://github.com/huggingface/transformers.js) and [Xenova/all-MiniLM-L6-v2](https://huggingface.co/Xenova/all-MiniLM-L6-v2/tree/751bff37182d3f1213fa05d7196b954e230abad9) use Apache 2.0. The quantized ONNX conversion is based on [sentence-transformers/all-MiniLM-L6-v2](https://huggingface.co/sentence-transformers/all-MiniLM-L6-v2). The app downloads from the pinned upstream revision on demand. No weights are in the repository or build. The asset script includes the discovery libraries’ notices in `ort/discovery-licenses.txt`.
+- The manifest in `src/model.ts` pins SHA-256 for the model, tokenizer, tokenizer configuration and model configuration. Recheck the upstream license, file list, Git blobs and LFS digest before updating. Changing the revision requires a new opt-in. Test a cold download and offline restart after any runtime change.
+- A worker verifies each file before use on every start. Its model loader accepts only those verified bytes and disallows remote models. An evicted or corrupt file leaves word matching available. Try the cached copy or explicitly download again. Turn off and remove model deletes this revision’s cache and preference. The speech engine has a separate use for the shared ONNX runtime.
+- The preference is per profile and origin. The worker holds vectors only in memory while the relevant view is open. Switching views or reloading can require fresh indexing. No query, vector or inferred relationship is written into shared records. Normal sync of the original notebook, deliberate links and reviews continues as configured. Sign-out retains the offline copy. Use a trusted profile and follow [shared-access precautions](DAILY_EMAIL.md).
+- Semantic matching targets English and uses the first 900 characters of the title and text combined, subject to token limits. It compares normalized mean-pooled embeddings by cosine similarity. Up to 30 matches scoring at least 0.36 are considered. The Library shows additional matches separately. These cutoffs are heuristics. Exact words and full pages remain searchable with MiniSearch.
+
+## Rediscover
+
+[ts-fsrs 5.4.2](https://github.com/open-spaced-repetition/ts-fsrs) (MIT) supports Node 22. Remembered uses Good and Forgotten uses Again. Short learning steps and interval fuzzing are disabled for daily use. A card is due from the start of its local calendar day, so an evening review returns in the next morning’s set after a one-day interval. Due dates indicate eligibility, not guaranteed appearance. Up to three overdue entries lead the daily set, followed by a mix of other eligible items. Filed, unarchived entries with finished text qualify, except written pages. Ratings on a connection apply to both entries. Important marks the first entry and gives it more weight. A manual interval changes eligibility without inventing a recall grade.
+
+Review state uses numeric timestamps so JSON sync and backups retain the schedule. A local transaction advances the deck with the review. Latest review and importance timestamps merge independently of note edits, exclusion and snooze. Concurrent reviews of the same card resolve to one state, without combining both grading histories. Existing notes need no schema migration. All shared clients and the server need the updated merge rules before using feedback across devices.
+
+The [morning email](DAILY_EMAIL.md) is a separate opt-in. Only the server’s existing authorized snapshot and saved review metadata participate. The selector and renderer never call a model. Previewing does not grade the notes.
+
+## Connections
+
+The map starts with a filed entry and displays linked entries and suggestions. Follow shifts the center. Open the passage for its original text and source. Only an explicit Link saves an association. Page links are retained because older entries may depend on them to inherit a page’s email exclusion. Tags, similar words and optional semantic similarity can suggest a relationship. Opposing cue words on a related pair invite comparison. They cannot establish a contradiction.
+
+Monthly insights use local calendar boundaries and the latest available records. Recurring topics need two entries, using saved tags or local topic rules for untagged notes. Influence is measured by saved entry count. Neglected ideas are due or unscheduled thoughts without an edit or review for 30 days. Earlier months are reconstructed from current data, without a historical snapshot of edits. Counts can reflect import dates. Archived, deleted, unfiled and unfinished entries stay out of the map, insights and semantic results.
+
+## Checks
+
+Use Node 22.12+ within the 22 line, `npm ci --ignore-scripts`, `npm test` and `npm run build`. The lock pins all resolved versions and integrity values. [MSW 3.0.13](https://github.com/mswjs/msw) (MIT) intercepts test traffic to reserved test hosts in Node. [axe-core 4.14.1](https://github.com/dequelabs/axe-core) (MPL 2.0) is injected by `scripts/check-accessibility.mjs` only in an existing browser test session. Call `await checkAccessibility(page)` with a Playwright page after each view settles and check for an empty violations list. Neither tool ships in the client.
+
+Use synthetic entries in an isolated browser profile. Check narrow and desktop layouts, keyboard navigation, corrections, link and unlink, month changes, feedback after reload, cache damage, offline restarts and a second empty profile. Test model consent before touching the download control. Check requests contain only the pinned asset URLs. Inspect sync for the absence of queries and vectors. Never point tests at a live notebook or mail transport.

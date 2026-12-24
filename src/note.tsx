@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react'
 import { editNote, ME, linkNotes, getSetting, setSetting, KINDS, type Kind, type Note } from './db'
 import { related, suggestTags } from './smart'
 import { transcribeWaiting } from './speech'
-import { Icon, NoteTile, Player, Sheet, toast, useBooks, useMedia, useNotes } from './ui'
+import { LetterExclusion, Icon, NoteTile, Player, Sheet, toast, useBooks, useMedia, useNotes } from './ui'
 
 export async function dropTag(n: Note, t: string) {
   if (n.autoTags.includes(t)) { const r = await getSetting<Record<string, number>>('rejected', {}); await setSetting('rejected', { ...r, [t]: (r[t] ?? 0) + 1 }) }
@@ -15,7 +15,7 @@ export async function addTag(n: Note, t: string) {
 }
 export function Links({ n, all, open }: { n: Note; all: Note[]; open: (id: string) => void }) {
   const books = useBooks(), bk = new Map(books.map(b => [b.id, b]))
-  const near = useMemo(() => n.text ? related(n, all) : [], [n.text, n.links.length, n.tags.join(), all.length])
+  const near = useMemo(() => n.text ? related(n, all.filter(x => !x.archived && !x.inbox)) : [], [n, all])
   const linked = all.filter(x => n.links.includes(x.id) || x.parentId === n.id || x.id === n.parentId)
   return <>{linked.map(x => <NoteTile key={x.id} n={x} book={bk.get(x.bookId ?? '')} onOpen={() => open(x.id)} />)}
     {near.map(({ note: x }) => <div key={x.id} className="tile ai"><button style={{ textAlign: 'left' }} onClick={() => open(x.id)}><span className="clamp" style={{ WebkitLineClamp: 3 }}>{x.text}</span></button><div className="row between" style={{ marginTop: 10 }}><span className="sub">Suggested by the app{bk.get(x.bookId ?? '') ? ', from ' + bk.get(x.bookId!)!.title : ''}</span><button className="chip" onClick={() => void linkNotes(n.id, x.id)}>Link</button></div></div>)}</>
@@ -42,6 +42,8 @@ function Editor({ n, all, open, onClose }: { n: Note; all: Note[]; open: (id: st
       <label className="lab">Page or location<input className="field" value={n.loc ?? ''} onChange={e => void editNote(n.id, { loc: e.target.value })} /></label>
       <label className="lab">Chapter<input className="field" value={n.chapter ?? ''} onChange={e => void editNote(n.id, { chapter: e.target.value })} /></label></div>
     {n.photoId && <Photo id={n.photoId} />}
+    <LetterExclusion note={n} />
+    {!n.archived && !n.inbox && n.text.trim() && <a className="backlink" onClick={onClose} href={'#/connect/' + n.id}>Explore connections →</a>}
     <Links n={n} all={all} open={open} />
     <div className="row">{n.inbox === 1 && <button className="btn p grow" onClick={() => { void editNote(n.id, { inbox: 0 }); toast('Filed'); onClose() }}>File it</button>}<button className="btn grow" onClick={() => void editNote(n.id, { archived: n.archived ? 0 : 1 })}>{n.archived ? 'Unarchive' : 'Archive'}</button><button className="btn bad grow" onClick={() => { if (!sure) return setSure(true); void editNote(n.id, { deleted: 1 }); toast('Note deleted'); onClose() }}>{sure ? 'Delete for good' : 'Delete'}</button></div>
   </>

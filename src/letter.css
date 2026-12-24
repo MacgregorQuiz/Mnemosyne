@@ -1,0 +1,109 @@
+.reviews { max-width:440px; width:100%; align-self:center }
+.reviews a,.backlink,.letter-actions>* {
+  display:inline-flex; align-items:center; justify-content:center; gap:7px; min-height:44px;
+  font-size:15px; font-weight:500; text-decoration:none; color:var(--link)
+}
+.reviews a { flex:1; border-radius:24px; color:var(--sub) }
+.reviews a[aria-current] { background:var(--card); color:var(--ink); box-shadow:0 1px 4px #161d3a14 }
+.review-page { max-width:512px; gap:16px }
+.review-page .card9 img { height:clamp(124px,20dvh,184px) }
+.review-page .card9 { border-radius:80px 80px 24px 24px }
+.review-page .card9 .sub { display:block; margin-top:8px }
+.letters { max-width:1060px; overflow-wrap:anywhere }
+.letters .reviews { align-self:flex-start }
+.letters .jump { display:none }
+.letter-layout { display:grid; gap:22px; grid-template-columns:minmax(0,1fr) }
+.letter-layout h2 { font-size:24px }
+.letter-paper { padding:clamp(18px,3vw,32px); align-self:start }
+.letter-paper h2 { font-size:clamp(26px,3vw,34px); margin:8px 0 6px }
+.letter-paper>div { padding-bottom:20px }
+.eyebrow,.letter-caption { font-size:14px; font-weight:600; color:var(--gold) }
+.eyebrow { font-size:12px; text-transform:uppercase; letter-spacing:.14em }
+.letter-paper article { padding:20px 0 12px; border-top:1px solid var(--line) }
+.letter-paper article h3 { font-size:23px; margin-bottom:8px }
+.letter-paper article .pre { font-size:17px; line-height:1.55; margin:10px 0 }
+.letter-paper article .quote { font:clamp(21px,2vw,24px)/1.38 var(--didot) }
+.letter-actions { margin-top:6px; gap:0 18px }
+.letter-actions>* { font-size:14px }
+.letter-actions button { color:var(--sub) }
+.letter-actions a { margin-right:auto; font-weight:600 }
+.letter-actions>*:hover,.backlink:hover { text-decoration:underline }
+.letter-foot { padding-top:18px; border-top:1px solid var(--line) }
+.letter-layout .stack { gap:14px }
+.letter-layout aside,.schedule label,.schedule form { min-width:0 }
+.schedule .field,.schedule .chip { background:var(--bg) }
+.schedule .field { border-radius:14px; min-width:0; padding:10px 12px }
+.schedule .chip { justify-content:center; flex:1 }
+.schedule [role=alert] { color:var(--bad) }
+.letter-layout summary { color:var(--link); font-weight:500; cursor:pointer; padding:10px 0 }
+.letter-check { min-height:44px; font-size:15px; gap:10px; cursor:pointer; overflow-wrap:anywhere }
+.letter-check input { width:21px; height:21px; flex:none; margin:0; accent-color:var(--blue) }
+.letter-info { padding:0 10px }
+.letter-info .clamp { -webkit-line-clamp:2; font-size:14px }
+.letter-info details { margin-bottom:10px }
+.letter-info .row { margin:8px 0 }
+.source-list { max-height:250px; overflow:auto; padding:0 6px }
+@media(min-width:1000px) {
+  .letter-layout { grid-template-columns:minmax(0,1fr) minmax(280px,32%) }
+}
+@media(max-width:999px) {
+  .letters .jump { display:inline-flex }
+  .letters { max-width:660px }
+  .letter-layout { gap:16px }
+  .letter-actions { gap:0 14px }
+}
+@media(max-width:480px) {
+  .letter-paper .arch { width:56px!important; height:78px!important }
+  .letter-actions { gap:0 12px }
+  .letter-actions>* { font-size:13px }
+  .letters { padding-inline:14px; gap:16px }
+  .letters header { padding-inline:6px }
+}
+.quick { padding:12px 16px 0 }
+.quick-actions { display:flex; gap:8px; padding-bottom:12px }
+.quick-actions .btn { flex:1; padding:0 4px; gap:6px }
+.quick-actions .btn:not(.p) { background:var(--bg) }
+.quick .paperrow { padding:0 6px }
+.today-book { display:grid; grid-template-columns:minmax(0,1fr); gap:18px }
+.today-book .hero { aspect-ratio:2/1; max-width:none; border-radius:24px }
+.today-book .hero>i { border-radius:18px }
+.today-review h2 { font-size:25px }
+.today-review>div { margin-bottom:6px }
+.today-review .tile .sub { display:block; margin-top:6px }
+.tabs .desktop-settings { display:none }
+@media(min-width:900px) {
+  .tabs .desktop-settings { display:flex; order:10; margin-top:auto }
+  .today-book:has(.tile) { grid-template-columns:minmax(0,1.2fr) minmax(0,1fr) }
+  .today-book .hero { aspect-ratio:auto; min-height:230px }
+}
+@media(max-width:520px) {
+  .today-book .hero { min-height:190px }
+  .today-book .hero>div { bottom:18px; left:18px; right:18px }
+  .today-book .btn { padding:0 12px }
+  .quick { padding:10px 10px 0 }
+  .quick-actions { gap:6px; padding-bottom:10px }
+  .quick-actions .btn { font-size:15px }
+  .today h1 { font-size:30px }
+  .today header { flex-wrap:wrap }
+  .tabs { left:8px; right:8px; padding:0 4px }
+  .tabs .mic { width:56px; height:56px; margin:-12px 2px 0 }
+  .tabs a:nth-of-type(3) { flex:1.32 }
+  .tabs a { font-size:12px }
+}
+@media(max-width:360px) {
+  .letters h1 { font-size:30px }
+  .letter-actions a { width:100%; justify-content:flex-start }
+  .today-book .btn { padding:0 6px; font-size:14px }
+  .quick-actions .btn { flex-direction:column; gap:0; min-height:60px }
+  .tabs { left:2px; right:2px; padding:0 2px }
+  .tabs .mic { width:46px; height:46px; margin:0 1px }
+  .tabs a:nth-of-type(3) { flex:1.45 }
+  .reviews a { font-size:14px }
+}
+.sync-alert { background:var(--soft); color:var(--softink) }
+.letter-paper article:focus-visible { outline:2px solid var(--link); outline-offset:4px }
+.delivery-outcome { padding:12px; background:var(--soft); color:var(--softink); border-radius:12px }
+html { scroll-padding-block:12px 120px }
+:focus-visible { outline-color:var(--link) }
+.btn.p:focus-visible,.tabs .mic:focus-visible { outline-color:var(--ink) }
+@media(min-width:900px) { html { scroll-padding-bottom:32px } }

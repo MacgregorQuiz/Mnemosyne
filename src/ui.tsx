@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { pageTitle } from './page-doc'
-import { db, mediaURL, KINDS, type Book, type Note } from './db'
-const P = { home: 'M4 11l8-7 8 7v9h-5v-6H9v6H4z', lib: 'M5 20V10a3 3 0 016 0v10M13 20V10a3 3 0 016 0v10M3 20h18', mic: 'M12 3a3 3 0 00-3 3v5a3 3 0 006 0V6a3 3 0 00-3-3zM6 11a6 6 0 0012 0M12 17v4', rev: 'M4 12a8 8 0 108-8 8 8 0 00-6 2.7M6 3v4h4M12 8v4l3 2', link: 'M6 6a2 2 0 100 .1M18 8a2 2 0 100 .1M12 18a2 2 0 100 .1M8 6.5l8 1.2M7 8l4 8M17 10l-4 6', play: 'M8 5l11 7-11 7z', pause: 'M8 5v14M16 5v14', back: 'M15 5l-7 7 7 7', cam: 'M4 8h4l2-3h4l2 3h4v11H4zM12 16a3 3 0 100-6 3 3 0 000 6z', key: 'M3 7h18v11H3zM7 11h.1M11 11h.1M15 11h.1M8 15h8', tray: 'M4 13l3-8h10l3 8v6H4zM4 13h5l1 2h4l1-2h5', search: 'M11 4a7 7 0 100 14 7 7 0 000-14zM16 16l5 5', plus: 'M12 5v14M5 12h14', heart: 'M12 20S4 15 4 9.5A4.2 4.2 0 0112 7a4.2 4.2 0 018 2.5C20 15 12 20 12 20z', check: 'M5 12l5 5 9-10', x: 'M6 6l12 12M18 6L6 18', gear: 'M4 7h9M17 7h3M15 5v4M4 17h3M11 17h9M9 15v4', list: 'M9 6h11M9 12h11M9 18h11M4.5 6h.1M4.5 12h.1M4.5 18h.1', quote: 'M5 13V9.5A3.5 3.5 0 018.5 6M5 13h4v4H5zM14 13V9.5A3.5 3.5 0 0117.5 6M14 13h4v4h-4z', undo: 'M8 5L4 9l4 4M4 9h10a5 5 0 010 10h-4', stop: 'M7 7h10v10H7z', star: 'M12 4l2.5 5.2 5.7.8-4.1 4 1 5.6L12 17l-5.1 2.6 1-5.6-4.1-4 5.7-.8z', edit: 'M5 19l1-4L16 5l3 3L9 18z' }
+import { db, chooseEmail, mediaURL, KINDS, type Book, type Note } from './db'
+const P = { mail: 'M3 5h18v14H3zM3 6l9 7 9-7', home: 'M4 11l8-7 8 7v9h-5v-6H9v6H4z', lib: 'M5 20V10a3 3 0 016 0v10M13 20V10a3 3 0 016 0v10M3 20h18', mic: 'M12 3a3 3 0 00-3 3v5a3 3 0 006 0V6a3 3 0 00-3-3zM6 11a6 6 0 0012 0M12 17v4', rev: 'M4 12a8 8 0 108-8 8 8 0 00-6 2.7M6 3v4h4M12 8v4l3 2', link: 'M6 6a2 2 0 100 .1M18 8a2 2 0 100 .1M12 18a2 2 0 100 .1M8 6.5l8 1.2M7 8l4 8M17 10l-4 6', play: 'M8 5l11 7-11 7z', pause: 'M8 5v14M16 5v14', back: 'M15 5l-7 7 7 7', cam: 'M4 8h4l2-3h4l2 3h4v11H4zM12 16a3 3 0 100-6 3 3 0 000 6z', key: 'M3 7h18v11H3zM7 11h.1M11 11h.1M15 11h.1M8 15h8', tray: 'M4 13l3-8h10l3 8v6H4zM4 13h5l1 2h4l1-2h5', search: 'M11 4a7 7 0 100 14 7 7 0 000-14zM16 16l5 5', plus: 'M12 5v14M5 12h14', heart: 'M12 20S4 15 4 9.5A4.2 4.2 0 0112 7a4.2 4.2 0 018 2.5C20 15 12 20 12 20z', check: 'M5 12l5 5 9-10', x: 'M6 6l12 12M18 6L6 18', gear: 'M4 7h9M17 7h3M15 5v4M4 17h3M11 17h9M9 15v4', list: 'M9 6h11M9 12h11M9 18h11M4.5 6h.1M4.5 12h.1M4.5 18h.1', quote: 'M5 13V9.5A3.5 3.5 0 018.5 6M5 13h4v4H5zM14 13V9.5A3.5 3.5 0 0117.5 6M14 13h4v4h-4z', undo: 'M8 5L4 9l4 4M4 9h10a5 5 0 010 10h-4', stop: 'M7 7h10v10H7z', star: 'M12 4l2.5 5.2 5.7.8-4.1 4 1 5.6L12 17l-5.1 2.6 1-5.6-4.1-4 5.7-.8z', edit: 'M5 19l1-4L16 5l3 3L9 18z' }
 export type IconName = keyof typeof P
 export const Icon = ({ n, s = 22, fill }: { n: IconName; s?: number; fill?: boolean }) => <svg width={s} height={s} viewBox="0 0 24 24" fill={fill ? 'currentColor' : 'none'} stroke="currentColor" strokeWidth={1.7} strokeLinecap="round" strokeLinejoin="round" aria-hidden style={{ flex: 'none' }}><path d={P[n]} /></svg>
 
@@ -55,4 +55,9 @@ export function NoteTile({ n, book, onOpen, full }: { n: Note; book?: Book; onOp
     <div className="row between" style={{ marginTop: 12 }}><span className="sub"><b style={{ fontWeight: 600 }}>{KINDS[n.kind]}</b>{src && <><br />{src}</>}</span>{n.audioId && <Player id={n.audioId} />}</div>
     {n.tags.length > 0 && <div className="wrap" style={{ marginTop: 12, gap: 6 }}>{n.tags.map(t => <span key={t} className="tag">{t}</span>)}</div>}
   </article>
+}
+
+export function LetterExclusion({ note }: { note: Note }) {
+  return <label className="row letter-check"><input type="checkbox" checked={!!note.noLetter}
+    onChange={e => void chooseEmail(note.id, e.target.checked ? 'exclude' : 'restore')} />Exclude from daily email</label>
 }

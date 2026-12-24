@@ -41,3 +41,14 @@ test('reminder addresses are checked and the key stays put', async () => {
   const io = mem({}), p = box(); for (const e of ['http://web.push.apple.com/x', 'https://evil.example/x', 'https://push.apple.com.evil.example/x', 'https://127.0.0.1/']) expect((await pushRoute(io, p, req(sub(e)))).status).toBe(400)
   expect((await pushRoute(io, p, req({ ...sub(), tz: 'Nowhere/X' }))).status).toBe(400); const r = await (await pushRoute(io, p, req(null, 'GET'))).text(); expect(r).toBe('{"key":"pub"}')
 })
+
+test('a late reminder runs once after midnight for the scheduled day', async () => {
+  const io = mem({}), p = box()
+  await pushRoute(io, p, req({ ...sub(), time: '23:59' }))
+  await remind(io, p, at('2026-12-23T23:45'))
+  expect(p.out).toHaveLength(0)
+  await remind(io, p, at('2026-12-24T00:00'))
+  await remind(io, p, at('2026-12-24T00:15'))
+  expect(p.out).toHaveLength(1)
+  expect(JSON.parse(io.f.get('reminders.json').v).subs['dev-1'].sent).toBe('2026-12-23')
+})

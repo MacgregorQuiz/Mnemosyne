@@ -1,3 +1,5 @@
+import { libraryIndex } from './find'
+import { reviewable } from './review'
 import { type Note, type Book } from './db'
 
 /** Topic rules run on the phone with no model. Each entry: tag, then the word stems that suggest it. */
@@ -49,29 +51,36 @@ export function related(note: Note, all: Note[], n = 3, min = 0.12) {
 const norm = (s: string) => s.toLowerCase().normalize('NFKD').replace(/[^\p{L}\p{N}]+/gu, ' ').trim()
 export const fingerprint = (s: string) => norm(s).replace(/ /g, '').slice(0, 160)
 export function search(q: string, notes: Note[], books: Map<string, Book>) {
-  const parts = norm(q).split(' ').filter(Boolean); if (!parts.length) return []
-  return notes.map(n => { const b = n.bookId ? books.get(n.bookId) : undefined, text = norm(n.text), meta = norm([b?.title, b?.author, n.title, n.tags.join(' '), n.loc, n.chapter, n.kind].join(' ')); let s = 0
-    for (const p of parts) { const i = text.indexOf(p), j = meta.indexOf(p); if (i < 0 && j < 0) return null; s += (i >= 0 ? 2 : 0) + (j >= 0 ? 1 : 0) + ((' ' + text).includes(' ' + p) ? 1 : 0) }
-    if (text.includes(norm(q))) s += 5; return { n, s: s + n.stars * .3 } }).filter(x => x !== null).sort((a, b) => b.s - a.s || b.n.createdAt - a.n.createdAt).map(x => x.n)
+  return libraryIndex(notes, books)(q).notes
 }
 
 export interface Daily { kind: string; ids: string[]; text?: string }
-/** The daily nine: 3 quotes, 2 thoughts, 1 model, 1 forgotten idea, 1 connection, 1 question. Shorter when the library is small. */
+/** Up to nine. Start with due reviews, then mix quotes, thoughts, models, a connection and a question. */
 export function dailyNine(all: Note[], today = Date.now(), rand: () => number = Math.random): Daily[] {
-  const live = all.filter(n => n.kind !== 'page' && n.text && !n.deleted && !n.archived && (!n.due || n.due <= today)), used = new Set<string>(), out: Daily[] = []
-  const weight = (n: Note) => (1 + n.stars + n.fav * 2) * (n.due ? 6 : 1) * (1 + Math.min(12, (today - (n.seenAt ?? n.createdAt)) / 6048e5))
+  const live = all.filter(n => reviewable(n, today)), used = new Set<string>(), out: Daily[] = []
+  const weight = (n: Note) => (1 + n.stars + n.fav * 2 + (n.important ? 4 : 0)) * (n.due ? 6 : 1) * (1 + Math.min(12, (today - (n.seenAt ?? n.createdAt)) / 6048e5))
   const take = (pool: Note[], k: number, kind: string) => { for (; k > 0; k--) { const p = pool.filter(n => !used.has(n.id)); if (!p.length) return; let r = rand() * p.reduce((a, n) => a + weight(n), 0); const n = p.find(x => (r -= weight(x)) <= 0) ?? p[p.length - 1]; used.add(n.id); out.push({ kind, ids: [n.id] }) } }
-  take(live.filter(n => n.kind === 'quote'), 3, 'Quote')
+  // Reserve the first places for overdue reviews before sampling fresh material.
+  for (const n of live.filter(n => n.due).sort((a, b) => a.due! - b.due!).slice(0, 3)) {
+    used.add(n.id)
+    out.push({ kind: 'Scheduled review', ids: [n.id] })
+  }
+  take(live.filter(n => n.kind === 'quote'), 3 - out.length, 'Quote')
   take(live.filter(n => !['quote', 'model', 'question', 'page'].includes(n.kind)), 2, 'Your insight')
   take(live.filter(n => n.kind === 'model' || n.kind === 'principle'), 1, 'Mental model')
   const old = live.filter(n => !used.has(n.id) && today - (n.seenAt ?? n.createdAt) > 30 * 864e5).sort((a, b) => (a.seenAt ?? a.createdAt) - (b.seenAt ?? b.createdAt))[0]
   if (old) { used.add(old.id); out.push({ kind: 'Forgotten idea', ids: [old.id] }) }
   const v = vectors(live.slice(0, 600)); let best: [number, Note, Note] | null = null
-  const ns = live.filter(n => n.bookId && v.has(n.id))
+  const ns = live.filter(n => n.bookId && v.has(n.id) && !used.has(n.id))
   for (let i = 0; i < ns.length; i++) for (let j = i + 1; j < ns.length; j++) if (ns[i].bookId !== ns[j].bookId && !ns[i].links.includes(ns[j].id)) { const s = cosine(v.get(ns[i].id)!, v.get(ns[j].id)!); if (s > .12 && (!best || s > best[0])) best = [s, ns[i], ns[j]] }
-  if (best) out.push({ kind: 'Connection', ids: [best[1].id, best[2].id] })
+  if (best) { used.add(best[1].id); used.add(best[2].id); out.push({ kind: 'Connection', ids: [best[1].id, best[2].id] }) }
   const q = live.filter(n => n.kind === 'question' && !used.has(n.id)); const tags = live.flatMap(n => n.tags)
-  if (q.length) out.push({ kind: 'Question', ids: [q[Math.floor(rand() * q.length)].id] })
+  if (q.length) {
+    const question = q[Math.floor(rand() * q.length)]
+    used.add(question.id)
+    out.push({ kind: 'Question', ids: [question.id] })
+  }
   else if (tags.length) { const t = tags[Math.floor(rand() * tags.length)]; out.push({ kind: 'Question', ids: [], text: `Where did ${t.toLowerCase()} show up in your week, and what did you do about it?` }) }
+  take(live, 9 - out.length, 'From your notebook')
   return out
 }
