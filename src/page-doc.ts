@@ -1,6 +1,8 @@
 import { db, now, type Note } from './db'
 /** Pages open in an editor right now. The editor places their speech itself, so the cursor and undo stay right. */
 export const openPages = new Set<string>()
+/** Pages being spoken into. Their marker means nothing to another device yet, so they are not shared until the words are in. */
+export const recordingPages = new Set<string>()
 export const pageTitle = (n: Pick<Note, 'title' | 'text'>) => n.title?.trim() || n.text.split('\n').find(l => l.trim())?.trim().slice(0, 60) || 'Untitled page'
 
 type J = { type?: string; text?: string; attrs?: any; marks?: { type: string; attrs?: any }[]; content?: J[] }

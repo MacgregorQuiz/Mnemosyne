@@ -1,8 +1,10 @@
 # Mnemosyne
 
-A private reading library. Books, notes, recordings and photos stay on the device you use it on.
+A private reading library. On Vercel, every device that opens the address shares one library, kept in a private Vercel Blob store. There is no sign-in: anyone with the address can read and change it. Each device also keeps its own copy, so it works offline.
 
 ## Run it on the ThinkPad
+
+Run this way there is no shared library: each device keeps its own.
 
 1. Install Node 22 or later.
 2. In this folder, run `node serve.mjs`.
@@ -31,6 +33,8 @@ Keep the same address. The library belongs to the address, so make a backup befo
 - `src/ocr.ts` reading photographed pages (Tesseract)
 - `src/kindle.ts` Kindle imports
 - `src/smart.ts` tags, related notes, search and the daily nine
+- `src/sync.ts`, `api/` the shared library: newest edit wins, both copies of a page kept if edited in two places, one snapshot a day kept 60 days
+- `src/reading.tsx`, `src/period.ts` reading history and correcting a sitting
 - `src/backup.ts` backup, restore and export
 
 The speech model downloads once from huggingface.co. Book details come from openlibrary.org. Artwork is public domain, from The Metropolitan Museum of Art.

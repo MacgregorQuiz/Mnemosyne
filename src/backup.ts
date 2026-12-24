@@ -1,10 +1,11 @@
 import { zip, unzip, strToU8, strFromU8 } from 'fflate'
-import { db, KINDS, setSetting, now, dayKey, type Book, type Note, type Session, type Clip } from './db'
+import { db, ensureMedia, KINDS, setSetting, now, dayKey, type Book, type Note, type Session, type Clip } from './db'
 import { pageTitle, toMarkdown } from './page-doc'
 const ext = (t: string) => /png/.test(t) ? 'png' : /jpe?g/.test(t) ? 'jpg' : /webm/.test(t) ? 'webm' : /mp4|m4a|aac/.test(t) ? 'm4a' : 'bin'
 const safe = (s: string) => s.replace(/[^\p{L}\p{N} _-]+/gu, '').trim().slice(0, 60) || 'Untitled'
 const cell = (s: any) => { let v = String(s ?? ''); if (/^[=+\-@]/.test(v)) v = "'" + v; return /[",\n]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v }
 export async function makeBackup() {
+  for (const id of await db.cloud.toCollection().primaryKeys()) await ensureMedia(id)
   const [clips, books, notes, sessions, media, settings] = await Promise.all([db.clips.toArray(), db.books.toArray(), db.notes.toArray(), db.sessions.toArray(), db.media.toArray(), db.settings.toArray()])
   const files: Record<string, any> = {}, name = new Map(media.map(m => [m.id, `media/${m.id}.${ext(m.type)}`]))
   files['data.json'] = strToU8(JSON.stringify({ app: 'mnemosyne', v: 1, exportedAt: now(), books, notes, sessions, clips, media: media.map(({ data, ...m }) => ({ ...m, file: name.get(m.id) })), settings: settings.filter(s => ['rejected', 'model'].includes(s.key)) }, null, 1))

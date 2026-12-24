@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react'
-import { editNote, linkNotes, getSetting, setSetting, KINDS, type Kind, type Note } from './db'
+import { editNote, ME, linkNotes, getSetting, setSetting, KINDS, type Kind, type Note } from './db'
 import { related, suggestTags } from './smart'
 import { transcribeWaiting } from './speech'
 import { Icon, NoteTile, Player, Sheet, toast, useBooks, useMedia, useNotes } from './ui'
@@ -33,7 +33,7 @@ function Editor({ n, all, open, onClose }: { n: Note; all: Note[]; open: (id: st
     <label className="lab"><span className="hide">Text</span><textarea className="field" rows={Math.min(10, Math.max(4, Math.ceil(n.text.length / 36)))} value={text ?? n.text} placeholder={n.speech === 'waiting' ? 'Words are on their way. You can also type them.' : 'Type the words here'} style={n.kind === 'quote' ? { fontFamily: 'var(--didot)', fontSize: 21, lineHeight: 1.35 } : undefined} onChange={e => { setText(e.target.value); void editNote(n.id, { text: e.target.value }) }} onBlur={() => setText(null)} /></label>
     <div className="row"><span className="grow row" style={{ gap: 0 }}>{[1, 2, 3, 4, 5].map(i => <button key={i} className={'starbtn' + (n.stars >= i ? ' on' : '')} aria-label={`Importance ${i} of 5`} aria-pressed={n.stars === i} onClick={() => void editNote(n.id, { stars: n.stars === i ? 0 : i })}><Icon n="star" fill={n.stars >= i} /></button>)}</span>
       <button className="round" aria-label="Favourite" aria-pressed={!!n.fav} style={n.fav ? { background: '#6B2438', color: '#fff' } : undefined} onClick={() => void editNote(n.id, { fav: n.fav ? 0 : 1 })}><Icon n="heart" fill={!!n.fav} /></button>{n.audioId && <Player id={n.audioId} />}</div>
-    {n.speech === 'failed' && <div className="tile ai"><p>The recording is safe, but it could not be written down.</p><button className="chip" style={{ marginTop: 10, background: 'var(--soft)' }} onClick={async () => { await editNote(n.id, { speech: 'waiting' }); void transcribeWaiting() }}>Try again</button></div>}
+    {n.speech === 'failed' && <div className="tile ai"><p>The recording is safe, but it could not be written down.</p><button className="chip" style={{ marginTop: 10, background: 'var(--soft)' }} onClick={async () => { await editNote(n.id, { speech: 'waiting', device: ME }); void transcribeWaiting() }}>Try again</button></div>}
     <div className="wrap">{n.tags.map(t => <button key={t} className="chip" aria-label={`Remove tag ${t}`} style={{ background: 'var(--soft)', color: 'var(--softink)' }} onClick={() => void dropTag(n, t)}>{t}<Icon n="x" s={15} /></button>)}{offers.map(t => <button key={t} className="chip" style={{ background: 'none', border: '1px dashed var(--sub)' }} onClick={() => void addTag(n, t)}><Icon n="plus" s={15} />{t}</button>)}</div>
     <form onSubmit={e => { e.preventDefault(); void addTag(n, tag); setTag('') }}><label className="lab"><span className="hide">Add a tag</span><input className="field" value={tag} onChange={e => setTag(e.target.value)} placeholder="Add a tag" enterKeyHint="done" /></label></form>
     <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>

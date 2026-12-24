@@ -1,4 +1,4 @@
-import { db, editNote, getSetting, addNote, saveMedia, now, type Draft, type Kind, type Note } from './db'
+import { db, ME, ensureMedia, editNote, getSetting, addNote, saveMedia, now, type Draft, type Kind, type Note } from './db'
 import { suggestTags, tidySpeech } from './smart'
 import { openPages, placeClip } from './page-doc'
 export const MODELS = { base: 'onnx-community/whisper-base.en', small: 'onnx-community/whisper-small.en' } as const
@@ -6,7 +6,7 @@ let worker: Worker | null = null, busy = false
 export const speechState = { text: '', listeners: new Set<() => void>(), set(t: string) { if (t !== this.text) { this.text = t; this.listeners.forEach(f => f()) } } }
 
 async function to16k(id: string) {
-  const m = await db.media.get(id); if (!m) throw new Error('Recording missing')
+  const m = await ensureMedia(id); if (!m) throw new Error('Recording missing')
   const ctx = new OfflineAudioContext(1, 16000, 16000), buf = await ctx.decodeAudioData(m.data.slice(0))
   const o = new OfflineAudioContext(1, Math.max(1, Math.ceil(buf.duration * 16000)), 16000), s = o.createBufferSource(); s.buffer = buf; s.connect(o.destination); s.start()
   return (await o.startRendering()).getChannelData(0).slice()
@@ -25,12 +25,14 @@ export async function applyText(note: Note, text: string) {
   const auto = suggestTags(text, known, rejected).filter(t => !note.tags.includes(t))
   await editNote(note.id, { text, tags: [...note.tags, ...auto], autoTags: [...note.autoTags, ...auto] })
 }
+/** Only what this device recorded. Another device is already writing down the rest. */
+async function firstMine<T extends { device?: string; audioId?: string }>(list: T[]) { for (const x of list) if (x.device ? x.device === ME : await db.media.get(x.audioId!)) return x }
 /** Works through saved recordings one at a time. Safe to call as often as you like. */
 export async function transcribeWaiting() {
   if (busy) return; busy = true
   try {
     for (;;) {
-      const n = await db.notes.where('speech').equals('waiting').filter(n => !n.deleted).first(); if (!n?.audioId) { if (await transcribeClip()) continue; break }
+      const n = await firstMine(await db.notes.where('speech').equals('waiting').filter(n => !n.deleted && !!n.audioId).toArray()); if (!n?.audioId) { if (await transcribeClip()) continue; break }
       speechState.set('Writing down what you said')
       try {
         const audio = await to16k(n.audioId), raw = audio.length < 4800 ? '' : await ask(n.id, MODELS[await getSetting<keyof typeof MODELS>('model', 'base')], audio), said = tidySpeech(raw), fresh = await db.notes.get(n.id)
@@ -44,7 +46,7 @@ export async function transcribeWaiting() {
 
 /** One waiting stretch of speech from a written page. Returns false when there is none, or it has to wait for a connection. */
 async function transcribeClip() {
-  const c = await db.clips.where('status').equals('waiting').first(); if (!c) return false
+  const c = await firstMine(await db.clips.where('status').equals('waiting').toArray()); if (!c) return false
   speechState.set('Writing down what you said')
   try {
     const audio = await to16k(c.audioId), said = audio.length < 4800 ? '' : tidySpeech(await ask(c.id, MODELS[await getSetting<keyof typeof MODELS>('model', 'base')], audio))
@@ -79,13 +81,13 @@ export class Recorder {
 }
 async function draftToClip(d: Draft) {
   if (!d.chunks.length) { await db.drafts.delete(d.id); return null }
-  const audioId = await saveMedia(new Blob(d.chunks, { type: d.type })), c = { id: d.id, pageId: d.pageId!, audioId, status: 'waiting' as const, text: '', createdAt: d.startedAt, updatedAt: now() }
+  const audioId = await saveMedia(new Blob(d.chunks, { type: d.type })), c = { id: d.id, pageId: d.pageId!, audioId, status: 'waiting' as const, text: '', device: ME, createdAt: d.startedAt, updatedAt: now() }
   await db.clips.put(c); await db.drafts.delete(d.id); return c
 }
 async function draftToNote(d: Draft) {
   if (!d.chunks.length) { await db.drafts.delete(d.id); return null }
   const audioId = await saveMedia(new Blob(d.chunks, { type: d.type }))
-  const n = await addNote({ kind: d.kind, origin: 'voice', bookId: d.bookId, parentId: d.parentId, sessionId: d.sessionId, audioId, speech: 'waiting', inbox: d.bookId ? 0 : 1, createdAt: d.startedAt })
+  const n = await addNote({ kind: d.kind, origin: 'voice', bookId: d.bookId, parentId: d.parentId, sessionId: d.sessionId, audioId, speech: 'waiting', device: ME, inbox: d.bookId ? 0 : 1, createdAt: d.startedAt })
   await db.drafts.delete(d.id); return n
 }
 /** If the phone closed the app mid-sentence, what was said is still here. */

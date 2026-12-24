@@ -41,7 +41,7 @@ export function Capture({ bookArg, parentArg }: { bookArg?: string; parentArg?: 
   const next = async (to?: Kind) => {
     if (busy) return; setBusy(true)
     try {
-      const long = Date.now() - began.current > 900, n = long ? await rec.current!.finish() : (await rec.current!.finish().then(async x => { if (x) { await db.notes.delete(x.id); if (x.audioId) await db.media.delete(x.audioId) } }), null)
+      const long = Date.now() - began.current > 900, n = long ? await rec.current!.finish() : (await rec.current!.finish().then(async x => { if (x) { await editNote(x.id, { deleted: 1 }); if (x.audioId) await db.media.delete(x.audioId) } }), null)
       const all = n ? [...ids, n.id] : ids; setIds(all); if (n && n.bookId !== bookRef.current) await db.notes.update(n.id, { bookId: bookRef.current })
       if (to) { const quote = to === 'thought' ? all.at(-1) : undefined; setSide(to); await begin(to, quote) } else { rec.current!.close(); if (all.length) setMode('done'); else { toast('Nothing was recorded'); go('') } }
       void transcribeWaiting()

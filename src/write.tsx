@@ -3,9 +3,9 @@ import { useLiveQuery } from 'dexie-react-hooks'
 import { EditorContent, Node, useEditor, useEditorState, type Editor } from '@tiptap/react'
 import StarterKit from '@tiptap/starter-kit'
 import { Placeholder } from '@tiptap/extensions'
-import { activeSession, addNote, db, editNote, getSetting, now, uid, type Note } from './db'
+import { activeSession, addNote, db, ME, editNote, getSetting, now, uid, type Note } from './db'
 import { Recorder, transcribeWaiting } from './speech'
-import { openPages, plain, placeClip } from './page-doc'
+import { openPages, recordingPages, plain, placeClip } from './page-doc'
 import { suggestTags } from './smart'
 import { addTag, dropTag } from './note'
 import { useSpeechState } from './capture'
@@ -54,9 +54,9 @@ function PageEditor({ start }: { start: Note }) {
   useEffect(() => { openPages.add(id); const hide = () => { if (document.visibilityState === 'hidden') void save() }; document.addEventListener('visibilitychange', hide); addEventListener('pagehide', save)
     return () => { document.removeEventListener('visibilitychange', hide); removeEventListener('pagehide', save); void close() } }, [id])
   async function close() {
-    await save(); const r = mic.current; mic.current = null; if (r) { await r.finishClip(); r.close() }
+    await save(); const r = mic.current; mic.current = null; if (r) { await r.finishClip(); r.close() } recordingPages.delete(id)
     const n = await db.notes.get(id), has = await db.clips.where('pageId').equals(id).toArray()
-    if (n && !gone.current && !scanning.current && !n.text.trim() && !n.title?.trim() && !has.length) await db.notes.delete(id)
+    if (n && !gone.current && !scanning.current && !n.text.trim() && !n.title?.trim() && !has.length) await editNote(id, { deleted: 1 })
     else if (n && !gone.current && n.text) { const known = [...new Set((await db.notes.toArray()).flatMap(x => x.tags))], auto = suggestTags(n.text, known, await getSetting('rejected', {})).filter(t => !n.tags.includes(t)); if (auto.length && !n.tags.length) await editNote(id, { tags: auto, autoTags: auto }) }
     openPages.delete(id); for (const c of has) if (c.status === 'ready') await placeClip(c.id)
     void transcribeWaiting()
@@ -67,6 +67,11 @@ function PageEditor({ start }: { start: Note }) {
     for (const c of all) if (c.status === 'ready') { putWords(ed, c.id, c.text); await save(); await db.clips.update(c.id, { status: 'placed', updatedAt: now() }) }
     for (const m of marks(ed)) { const c = all.find(x => x.id === m.id); if (m.id !== rec?.id && (!c || c.status === 'failed' || c.status === 'placed') && !mic.current) putWords(ed, m.id, '') }
   })(); return () => { dead = true } }, [ed, clips.map(c => c.id + c.status).join(), rec?.id])
+  // The page was changed on another device while it lies open here.
+  useEffect(() => { if (!ed || ed.isDestroyed || dirty.current || rec || !live.doc || live === start) return
+    if ((live.title ?? '') !== latest.current.title) { latest.current.title = live.title ?? ''; setTitle(live.title ?? '') }
+    if (JSON.stringify(live.doc) !== JSON.stringify(latest.current.doc)) { const at = ed.state.selection.from; latest.current.doc = live.doc; ed.commands.setContent(live.doc, { emitUpdate: false }); ed.commands.setTextSelection(Math.min(at, ed.state.doc.content.size - 1)) }
+  }, [ed, live.updatedAt])
   useEffect(() => { if (!rec) return; const t = setInterval(() => tick(x => x + 1), 500); return () => clearInterval(t) }, [rec])
   useEffect(() => { const v = visualViewport; if (!v) return; const f = () => document.documentElement.style.setProperty('--kb', Math.max(0, innerHeight - v.height - v.offsetTop) + 'px'); f(); v.addEventListener('resize', f); v.addEventListener('scroll', f); return () => { v.removeEventListener('resize', f); v.removeEventListener('scroll', f); document.documentElement.style.removeProperty('--kb') } }, [])
   useEffect(() => { const a = area.current; if (a) { a.style.height = '0'; a.style.height = a.scrollHeight + 'px' } }, [title])
@@ -76,10 +81,10 @@ function PageEditor({ start }: { start: Note }) {
   const speak = async () => {
     if (busy || !ed) return; setBusy(true)
     try {
-      if (rec) { const r = mic.current; const c = await r?.finishClip(); r?.close(); mic.current = null; if (!c) putWords(ed, rec.id, ''); setRec(null); void transcribeWaiting(); return }
+      if (rec) { const r = mic.current; const c = await r?.finishClip(); r?.close(); mic.current = null; recordingPages.delete(id); if (!c) putWords(ed, rec.id, ''); setRec(null); void transcribeWaiting(); return }
       const r = new Recorder(); try { await r.open() } catch { r.close(); toast('The microphone is off. The one on your keyboard works here too.'); return }
       if (gone.current || !openPages.has(id)) return r.close()
-      mic.current = r; const cid = uid(), { to } = ed.state.selection; await r.begin({ id: cid, kind: 'page', pageId: id })
+      mic.current = r; recordingPages.add(id); const cid = uid(), { to } = ed.state.selection; await r.begin({ id: cid, kind: 'page', pageId: id })
       ed.view.dispatch(ed.state.tr.setMeta('addToHistory', false).insert(to, ed.schema.nodes.voice.create({ id: cid }))); setRec({ id: cid, at: Date.now() })
     } catch (e) { console.error(e); toast('Recording stopped. What you said is saved.') } finally { setBusy(false) }
   }
@@ -94,7 +99,7 @@ function PageEditor({ start }: { start: Note }) {
     <section className="stack" style={{ gap: 14, marginTop: 12 }}>
       <div className="wrap">{live.tags.map(t => <button key={t} className="chip" aria-label={`Remove tag ${t}`} style={{ background: 'var(--soft)', color: 'var(--softink)' }} onClick={() => void dropTag(live, t)}>{t}<Icon n="x" s={15} /></button>)}{offers.map(t => <button key={t} className="chip" style={{ background: 'none', border: '1px dashed var(--sub)' }} onClick={() => void addTag(live, t)}><Icon n="plus" s={15} />{t}</button>)}
         <form onSubmit={e => { e.preventDefault(); void addTag(live, tag); setTag('') }}><input className="field" aria-label="Add a tag" placeholder="Add a tag" value={tag} onChange={e => setTag(e.target.value)} enterKeyHint="done" style={{ minHeight: 44, width: 130, padding: '8px 16px' }} /></form></div>
-      {clips.length > 0 && <details><summary className="sub" style={{ minHeight: 44, display: 'flex', alignItems: 'center', cursor: 'pointer' }}>{clips.length === 1 ? '1 recording' : clips.length + ' recordings'}</summary><div className="stack" style={{ gap: 8 }}>{clips.map(c => <div key={c.id} className="row"><Player id={c.audioId} /><span className="grow sub">{c.status === 'waiting' ? 'Being written down' : c.status === 'failed' ? 'Could not be written down' : new Date(c.createdAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}</span>{c.status === 'failed' && <button className="chip" onClick={async () => { await db.clips.update(c.id, { status: 'waiting', updatedAt: now() }); void transcribeWaiting() }}>Try again</button>}</div>)}</div></details>}
+      {clips.length > 0 && <details><summary className="sub" style={{ minHeight: 44, display: 'flex', alignItems: 'center', cursor: 'pointer' }}>{clips.length === 1 ? '1 recording' : clips.length + ' recordings'}</summary><div className="stack" style={{ gap: 8 }}>{clips.map(c => <div key={c.id} className="row"><Player id={c.audioId} /><span className="grow sub">{c.status === 'waiting' ? 'Being written down' : c.status === 'failed' ? 'Could not be written down' : new Date(c.createdAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}</span>{c.status === 'failed' && <button className="chip" onClick={async () => { await db.clips.update(c.id, { status: 'waiting', device: ME, updatedAt: now() }); void transcribeWaiting() }}>Try again</button>}</div>)}</div></details>}
       <button className="btn bad" style={{ alignSelf: 'flex-start' }} onClick={async () => { if (!sure) return setSure(true); gone.current = true; await editNote(id, { deleted: 1 }); toast('Page deleted'); go(live.bookId ? 'book/' + live.bookId : 'library', true) }}>{sure ? 'Delete this page for good' : 'Delete page'}</button></section>
     <div className="tools">{st?.picked && !rec ? <div className="toolrow"><button {...hold} className="chip" onClick={() => void keep('quote')}>Keep as quote</button><button {...hold} className="chip" onClick={() => void keep('thought')}>Keep as thought</button></div> : (rec || waiting > 0) && <p role="status" className="toolnote">{rec ? 'Listening. Keep typing if you like.' : speech || 'Writing down what you said'}</p>}
       <div className="toolbar" role="toolbar" aria-label="Writing tools">{tool('Heading', !!st?.head, () => ed?.chain().focus().toggleHeading({ level: 2 }).run(), <span className="d" style={{ fontSize: 22 }}>H</span>)}{tool('Bold', !!st?.bold, () => ed?.chain().focus().toggleBold().run(), <b>B</b>)}{tool('List', !!st?.list, () => ed?.chain().focus().toggleBulletList().run(), <Icon n="list" />)}{tool('Quote', !!st?.quote, () => ed?.chain().focus().toggleBlockquote().run(), <Icon n="quote" />)}{tool('Undo', false, () => ed?.chain().focus().undo().run(), <Icon n="undo" />, !st?.undo)}{tool('Scan a page into this', false, () => { scanning.current = true; go(`scan/${live.bookId ?? '-'}/${id}`) }, <Icon n="cam" />, !!rec)}{rec ? <button {...hold} className="speak on" aria-label="Stop speaking" disabled={busy} onClick={() => void speak()}><Icon n="stop" s={20} fill />{Math.floor(s / 60)}:{String(s % 60).padStart(2, '0')}</button> : tool('Speak here', false, () => void speak(), <Icon n="mic" />, busy)}</div></div>
