@@ -20,9 +20,16 @@ export function sameSite(req, site) {
     (req.method === 'GET' ? !req.headers.has('origin') || req.headers.get('origin') === site.origin : req.headers.get('origin') === site.origin)
 }
 
+// Vercel calls scheduled jobs on the generated hostname of the live deployment, not on the canonical origin. Accept that one
+// exact name, as the platform reports it, for scheduled jobs only. Browser routes and every link stay on the canonical origin.
+function deployment(req, env) {
+  return env.VERCEL_ENV === 'production' && /^[a-z0-9-]+(\.[a-z0-9-]+)+$/.test(env.VERCEL_URL ?? '') &&
+    new URL(req.url).origin === 'https://' + env.VERCEL_URL && !req.headers.has('origin')
+}
 export function scheduled(req, env) {
-  return req.method === 'GET' && sameSite(req, installation(env)) && env.CRON_SECRET?.length >= 32 &&
-    secret(req.headers.get('authorization'), 'Bearer ' + env.CRON_SECRET)
+  const site = installation(env)
+  return req.method === 'GET' && !!site && env.CRON_SECRET?.length >= 32 &&
+    secret(req.headers.get('authorization'), 'Bearer ' + env.CRON_SECRET) && (sameSite(req, site) || deployment(req, env))
 }
 
 const sessionPath = token => 'sessions/' + digest(token) + '.json'
