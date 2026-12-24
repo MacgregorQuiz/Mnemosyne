@@ -14,7 +14,7 @@ The existing daily review offers up to nine cards. It skips pages and now avoids
 
 ## Privacy boundary
 
-This is a single-owner notebook. Treat the old address as public, including historical deployments, source history and aliases. The old API allowed anyone who knew it to read and change the library. The new server requires a verified session for sync, recordings, photos, reminder subscriptions and owner settings. The public application header alone cannot grant access.
+This is a single-owner notebook. Treat its address as public, never as a secret. The server requires a verified session for sync, recordings, photos, reminder subscriptions and owner settings. The public application header alone cannot grant access.
 
 Sign in only on a trusted device. The app retains a readable offline IndexedDB copy after session expiry and sign-out. Protect the device, browser profile and exported backups separately. There is no end-to-end encryption or per-person isolation. Do not activate email for encrypted or multi-user data, or for any library whose owner has not approved sending excerpts, context and notebook links to the provider and mailbox.
 
