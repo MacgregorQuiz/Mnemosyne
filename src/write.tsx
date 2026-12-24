@@ -7,9 +7,10 @@ import { activeSession, addNote, db, ME, editNote, getSetting, now, uid, type No
 import { Recorder, transcribeWaiting } from './speech'
 import { openPages, recordingPages, plain, placeClip } from './page-doc'
 import { suggestTags } from './smart'
+import { layOut, parseSaid } from './spoken'
 import { addTag, dropTag } from './note'
 import { useSpeechState } from './capture'
-import { Arch, go, Icon, Player, toast, useBooks } from './ui'
+import { Arch, go, Icon, Player, speakNext, toast, useBooks } from './ui'
 
 /** Holds the place of speech until its words arrive. */
 const Voice = Node.create({
@@ -22,7 +23,9 @@ function marks(ed: Editor) { const out: { pos: number; id: string }[] = []; ed.s
 function putWords(ed: Editor, id: string, text: string) {
   const at = marks(ed).find(m => m.id === id), tr = ed.state.tr.setMeta('addToHistory', false)
   if (!at) { if (text) ed.view.dispatch(tr.insert(ed.state.doc.content.size, ed.schema.nodes.paragraph.create(null, ed.schema.text(text)))); return }
-  const $p = ed.state.doc.resolve(at.pos), before = $p.parent.textBetween(0, $p.parentOffset), after = $p.parent.textBetween($p.parentOffset + 1, $p.parent.content.size)
+  const $q = ed.state.doc.resolve(at.pos), laid = text && $q.depth === 1 ? layOut($q.parent.toJSON(), id, parseSaid(text)) : null
+  if (laid) { ed.view.dispatch(tr.replaceWith($q.before(1), $q.after(1), laid.map(j => ed.schema.nodeFromJSON(j)))); return }
+  const $p = $q, before = $p.parent.textBetween(0, $p.parentOffset), after = $p.parent.textBetween($p.parentOffset + 1, $p.parent.content.size)
   if (!text) ed.view.dispatch(tr.delete(at.pos, at.pos + 1))
   else ed.view.dispatch(tr.replaceWith(at.pos, at.pos + 1, ed.schema.text((before && !/\s$/.test(before) ? ' ' : '') + text + (after && !/^[\s,.;:!?]/.test(after) ? ' ' : ''), $p.marks())))
 }
@@ -32,7 +35,7 @@ export function Write({ id, bookArg }: { id?: string; bookArg?: string }) {
   useEffect(() => { let on = true; void (async () => {
     if (id && id !== 'new') { const n = await db.notes.get(id); if (!on) return; return n && !n.deleted ? setNote(n) : go('library', true) }
     const s = await activeSession(), b = await db.books.get(bookArg || s?.bookId || ''); if (!on) return
-    const n = await addNote({ kind: 'page', origin: 'typed', title: '', doc: { type: 'doc', content: [{ type: 'paragraph' }] }, bookId: b && !b.deleted ? b.id : undefined, sessionId: s?.id }); go('write/' + n.id, true)
+    const n = await addNote({ kind: 'page', origin: 'typed', title: '', doc: { type: 'doc', content: [{ type: 'paragraph' }] }, bookId: b && !b.deleted ? b.id : undefined, sessionId: s?.id ?? speakNext.session }); if (speakNext.on) speakNext.page = n.id; speakNext.on = false; go('write/' + n.id, true)
   })(); return () => { on = false } }, [id])
   return note && note.id === id ? <PageEditor key={note.id} start={note} /> : null
 }
@@ -40,7 +43,7 @@ export function Write({ id, bookArg }: { id?: string; bookArg?: string }) {
 function PageEditor({ start }: { start: Note }) {
   const id = start.id, live = useLiveQuery(() => db.notes.get(id), [id]) ?? start, books = useBooks(), book = books.find(b => b.id === live.bookId), clips = useLiveQuery(() => db.clips.where('pageId').equals(id).sortBy('createdAt'), [id]) ?? [], speech = useSpeechState()
   const [title, setTitle] = useState(start.title ?? ''), [rec, setRec] = useState<{ id: string; at: number } | null>(null), [, tick] = useState(0), [busy, setBusy] = useState(false), [sure, setSure] = useState(false), [tag, setTag] = useState('')
-  const latest = useRef({ title: start.title ?? '', doc: start.doc }), dirty = useRef(false), timer = useRef<any>(0), mic = useRef<Recorder | null>(null), gone = useRef(false), scanning = useRef(false), area = useRef<HTMLTextAreaElement>(null)
+  const latest = useRef({ title: start.title ?? '', doc: start.doc }), dirty = useRef(false), timer = useRef<any>(0), mic = useRef<Recorder | null>(null), gone = useRef(false), scanning = useRef(false), placed = useRef(new Set<string>()), area = useRef<HTMLTextAreaElement>(null)
   const save = useCallback(async () => { clearTimeout(timer.current); if (!dirty.current || gone.current) return; dirty.current = false; const { title, doc } = latest.current; await editNote(id, { title, doc, text: plain(doc) }) }, [id])
   const touch = useCallback(() => { dirty.current = true; clearTimeout(timer.current); timer.current = setTimeout(() => void save(), 350) }, [save])
   const ed = useEditor({
@@ -58,13 +61,13 @@ function PageEditor({ start }: { start: Note }) {
     const n = await db.notes.get(id), has = await db.clips.where('pageId').equals(id).toArray()
     if (n && !gone.current && !scanning.current && !n.text.trim() && !n.title?.trim() && !has.length) await editNote(id, { deleted: 1 })
     else if (n && !gone.current && n.text) { const known = [...new Set((await db.notes.toArray()).flatMap(x => x.tags))], auto = suggestTags(n.text, known, await getSetting('rejected', {})).filter(t => !n.tags.includes(t)); if (auto.length && !n.tags.length) await editNote(id, { tags: auto, autoTags: auto }) }
-    openPages.delete(id); for (const c of has) if (c.status === 'ready') await placeClip(c.id)
+    openPages.delete(id); for (const c of has) if (c.status === 'ready' && !placed.current.has(c.id)) await placeClip(c.id)
     void transcribeWaiting()
   }
   // Words that have arrived take the place of their marker. Markers with nothing behind them are cleared.
   useEffect(() => { if (!ed || ed.isDestroyed) return; let dead = false; void (async () => {
     const all = await db.clips.where('pageId').equals(id).toArray(); if (dead || ed.isDestroyed) return
-    for (const c of all) if (c.status === 'ready') { putWords(ed, c.id, c.text); await save(); await db.clips.update(c.id, { status: 'placed', updatedAt: now() }) }
+    for (const c of all) if (c.status === 'ready' && !placed.current.has(c.id)) { placed.current.add(c.id); putWords(ed, c.id, c.text); await save(); await db.clips.update(c.id, { status: 'placed', updatedAt: now() }) }
     for (const m of marks(ed)) { const c = all.find(x => x.id === m.id); if (m.id !== rec?.id && (!c || c.status === 'failed' || c.status === 'placed') && !mic.current) putWords(ed, m.id, '') }
   })(); return () => { dead = true } }, [ed, clips.map(c => c.id + c.status).join(), rec?.id])
   // The page was changed on another device while it lies open here.
@@ -78,6 +81,7 @@ function PageEditor({ start }: { start: Note }) {
 
   useEffect(() => { const last = ed?.state.doc.lastChild; if (!ed || (start.text.trim() && !(last?.type.name === 'paragraph' && !last.content.size))) return; ed.commands.setTextSelection(ed.state.doc.content.size - 1); ed.view.focus(); document.getElementById('kb-hold')?.remove() }, [ed])
 
+  useEffect(() => { if (ed && speakNext.page === id) { speakNext.page = ''; void speak() } }, [ed])
   const speak = async () => {
     if (busy || !ed) return; setBusy(true)
     try {
@@ -99,9 +103,9 @@ function PageEditor({ start }: { start: Note }) {
     <section className="stack" style={{ gap: 14, marginTop: 12 }}>
       <div className="wrap">{live.tags.map(t => <button key={t} className="chip" aria-label={`Remove tag ${t}`} style={{ background: 'var(--soft)', color: 'var(--softink)' }} onClick={() => void dropTag(live, t)}>{t}<Icon n="x" s={15} /></button>)}{offers.map(t => <button key={t} className="chip" style={{ background: 'none', border: '1px dashed var(--sub)' }} onClick={() => void addTag(live, t)}><Icon n="plus" s={15} />{t}</button>)}
         <form onSubmit={e => { e.preventDefault(); void addTag(live, tag); setTag('') }}><input className="field" aria-label="Add a tag" placeholder="Add a tag" value={tag} onChange={e => setTag(e.target.value)} enterKeyHint="done" style={{ minHeight: 44, width: 130, padding: '8px 16px' }} /></form></div>
-      {clips.length > 0 && <details><summary className="sub" style={{ minHeight: 44, display: 'flex', alignItems: 'center', cursor: 'pointer' }}>{clips.length === 1 ? '1 recording' : clips.length + ' recordings'}</summary><div className="stack" style={{ gap: 8 }}>{clips.map(c => <div key={c.id} className="row"><Player id={c.audioId} /><span className="grow sub">{c.status === 'waiting' ? 'Being written down' : c.status === 'failed' ? 'Could not be written down' : new Date(c.createdAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}</span>{c.status === 'failed' && <button className="chip" onClick={async () => { await db.clips.update(c.id, { status: 'waiting', device: ME, updatedAt: now() }); void transcribeWaiting() }}>Try again</button>}</div>)}</div></details>}
+      {clips.length > 0 && <details><summary className="sub" style={{ minHeight: 44, display: 'flex', alignItems: 'center', cursor: 'pointer' }}>{clips.length === 1 ? '1 recording' : clips.length + ' recordings'}</summary><div className="stack" style={{ gap: 8 }}>{clips.map(c => <div key={c.id} className="row"><Player id={c.audioId} /><span className="grow sub">{c.status === 'waiting' ? 'Being written down' : c.status === 'failed' ? 'Could not be written down' : new Date(c.createdAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}</span>{c.status === 'failed' && <button className="chip" onClick={async () => { placed.current.delete(c.id); await db.clips.update(c.id, { status: 'waiting', device: ME, updatedAt: now() }); void transcribeWaiting() }}>Try again</button>}</div>)}</div></details>}
       <button className="btn bad" style={{ alignSelf: 'flex-start' }} onClick={async () => { if (!sure) return setSure(true); gone.current = true; await editNote(id, { deleted: 1 }); toast('Page deleted'); go(live.bookId ? 'book/' + live.bookId : 'library', true) }}>{sure ? 'Delete this page for good' : 'Delete page'}</button></section>
-    <div className="tools">{st?.picked && !rec ? <div className="toolrow"><button {...hold} className="chip" onClick={() => void keep('quote')}>Keep as quote</button><button {...hold} className="chip" onClick={() => void keep('thought')}>Keep as thought</button></div> : (rec || waiting > 0) && <p role="status" className="toolnote">{rec ? 'Listening. Keep typing if you like.' : speech || 'Writing down what you said'}</p>}
+    <div className="tools">{st?.picked && !rec ? <div className="toolrow"><button {...hold} className="chip" onClick={() => void keep('quote')}>Keep as quote</button><button {...hold} className="chip" onClick={() => void keep('thought')}>Keep as thought</button></div> : (rec || waiting > 0) && <p role="status" className="toolnote">{rec ? s % 16 < 8 ? 'Listening. Keep typing if you like.' : 'Say “new paragraph”, or “quote” and “end quote”' : speech || 'Writing down what you said'}</p>}
       <div className="toolbar" role="toolbar" aria-label="Writing tools">{tool('Heading', !!st?.head, () => ed?.chain().focus().toggleHeading({ level: 2 }).run(), <span className="d" style={{ fontSize: 22 }}>H</span>)}{tool('Bold', !!st?.bold, () => ed?.chain().focus().toggleBold().run(), <b>B</b>)}{tool('List', !!st?.list, () => ed?.chain().focus().toggleBulletList().run(), <Icon n="list" />)}{tool('Quote', !!st?.quote, () => ed?.chain().focus().toggleBlockquote().run(), <Icon n="quote" />)}{tool('Undo', false, () => ed?.chain().focus().undo().run(), <Icon n="undo" />, !st?.undo)}{tool('Scan a page into this', false, () => { scanning.current = true; go(`scan/${live.bookId ?? '-'}/${id}`) }, <Icon n="cam" />, !!rec)}{rec ? <button {...hold} className="speak on" aria-label="Stop speaking" disabled={busy} onClick={() => void speak()}><Icon n="stop" s={20} fill />{Math.floor(s / 60)}:{String(s % 60).padStart(2, '0')}</button> : tool('Speak here', false, () => void speak(), <Icon n="mic" />, busy)}</div></div>
   </main>
 }

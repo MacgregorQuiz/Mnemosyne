@@ -8,7 +8,7 @@ export async function makeBackup() {
   for (const id of await db.cloud.toCollection().primaryKeys()) await ensureMedia(id)
   const [clips, books, notes, sessions, media, settings] = await Promise.all([db.clips.toArray(), db.books.toArray(), db.notes.toArray(), db.sessions.toArray(), db.media.toArray(), db.settings.toArray()])
   const files: Record<string, any> = {}, name = new Map(media.map(m => [m.id, `media/${m.id}.${ext(m.type)}`]))
-  files['data.json'] = strToU8(JSON.stringify({ app: 'mnemosyne', v: 1, exportedAt: now(), books, notes, sessions, clips, media: media.map(({ data, ...m }) => ({ ...m, file: name.get(m.id) })), settings: settings.filter(s => ['rejected', 'model'].includes(s.key)) }, null, 1))
+  files['data.json'] = strToU8(JSON.stringify({ app: 'mnemosyne', v: 1, exportedAt: now(), books, notes, sessions, clips, media: media.map(({ data, ...m }) => ({ ...m, file: name.get(m.id) })), settings: settings.filter(s => ['rejected', 'model', 'goal'].includes(s.key)) }, null, 1))
   for (const m of media) files[name.get(m.id)!] = [new Uint8Array(m.data), { level: 0 }]
   const live = notes.filter(n => !n.deleted), title = new Map(books.map(b => [b.id, b])), used = new Set<string>()
   for (const b of [...books.filter(b => !b.deleted), null]) {

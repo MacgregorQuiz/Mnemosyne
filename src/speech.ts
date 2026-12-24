@@ -1,6 +1,8 @@
 import { db, ME, ensureMedia, editNote, getSetting, addNote, saveMedia, now, type Draft, type Kind, type Note } from './db'
 import { suggestTags, tidySpeech } from './smart'
 import { openPages, placeClip } from './page-doc'
+import { saidPage } from './spoken'
+const loose = () => getSetting('tidy', true)
 export const MODELS = { base: 'onnx-community/whisper-base.en', small: 'onnx-community/whisper-small.en' } as const
 let worker: Worker | null = null, busy = false
 export const speechState = { text: '', listeners: new Set<() => void>(), set(t: string) { if (t !== this.text) { this.text = t; this.listeners.forEach(f => f()) } } }
@@ -35,8 +37,9 @@ export async function transcribeWaiting() {
       const n = await firstMine(await db.notes.where('speech').equals('waiting').filter(n => !n.deleted && !!n.audioId).toArray()); if (!n?.audioId) { if (await transcribeClip()) continue; break }
       speechState.set('Writing down what you said')
       try {
-        const audio = await to16k(n.audioId), raw = audio.length < 4800 ? '' : await ask(n.id, MODELS[await getSetting<keyof typeof MODELS>('model', 'base')], audio), said = tidySpeech(raw), fresh = await db.notes.get(n.id)
+        const audio = await to16k(n.audioId), raw = audio.length < 4800 ? '' : await ask(n.id, MODELS[await getSetting<keyof typeof MODELS>('model', 'base')], audio), { text: said, loc } = n.kind === 'quote' ? saidPage(tidySpeech(raw)) : { text: tidySpeech(raw, await loose()), loc: undefined }, fresh = await db.notes.get(n.id)
         if (!fresh) continue
+        if (loc && !fresh.loc) await editNote(n.id, { loc })
         if (said) await applyText(fresh, fresh.text ? fresh.text + ' ' + said : said)
         await editNote(n.id, { speech: said ? 'done' : 'failed', ...(said ? {} : { inbox: 1 as const }) })
       } catch (e) { console.warn('transcription', e); if (!navigator.onLine) break; await editNote(n.id, { speech: 'failed', inbox: 1 }) }
@@ -49,7 +52,7 @@ async function transcribeClip() {
   const c = await firstMine(await db.clips.where('status').equals('waiting').toArray()); if (!c) return false
   speechState.set('Writing down what you said')
   try {
-    const audio = await to16k(c.audioId), said = audio.length < 4800 ? '' : tidySpeech(await ask(c.id, MODELS[await getSetting<keyof typeof MODELS>('model', 'base')], audio))
+    const audio = await to16k(c.audioId), said = audio.length < 4800 ? '' : tidySpeech(await ask(c.id, MODELS[await getSetting<keyof typeof MODELS>('model', 'base')], audio), await loose())
     await db.clips.update(c.id, { text: said, status: said ? 'ready' : 'failed', updatedAt: now() })
   } catch (e) { console.warn('transcription', e); if (!navigator.onLine) return false; await db.clips.update(c.id, { status: 'failed', updatedAt: now() }) }
   if (!openPages.has(c.pageId)) await placeClip(c.id)

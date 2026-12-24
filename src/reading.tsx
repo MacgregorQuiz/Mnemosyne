@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { db, dayKey, editBook, now, sessionMs, uid, type Session } from './db'
 import { bars, FORGOTTEN, range, type Span } from './period'
+import { StoryTabs } from './habit-ui'
 import { Arch, go, Icon, Sheet, toast, useBooks } from './ui'
 export const dur = (ms: number) => { const m = Math.round(ms / 6e4); return m >= 60 ? `${Math.floor(m / 60)} h${m % 60 ? ` ${m % 60} min` : ''}` : `${m} min` }
 const hm = (t: number) => { const d = new Date(t); return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}` }
@@ -40,7 +41,7 @@ export function Reading({ bookArg }: { bookArg?: string }) {
   const groups = new Map<string, Session[]>(); for (const s of list) { const k = dayKey(s.startedAt); groups.set(k, [...groups.get(k) ?? [], s]) }
   const every = chart.length > 14 ? 5 : 1, on = chart[pick], set = (x: Span) => { setSpan(x); setBack(0); setPick(-1) }
   return <main className="page"><div className="row between"><button className="row" style={{ gap: 4, minHeight: 44, fontWeight: 500, color: 'var(--link)', marginLeft: -8 }} onClick={() => history.length > 1 ? history.back() : go('')}><Icon n="back" />Back</button><button className="chip" onClick={() => setEdit('new')}><Icon n="plus" s={18} />Add time</button></div>
-    <header><h1>Reading time</h1>{bookArg && <p className="sub" style={{ fontSize: 15, marginTop: 6 }}>{bk.get(bookArg)?.title} only. <a href="#/reading">See every book</a></p>}</header>
+    <header><h1>{bookArg ? 'Reading time' : 'Your reading'}</h1>{bookArg && <p className="sub" style={{ fontSize: 15, marginTop: 6 }}>{bk.get(bookArg)?.title} only. <a href="#/reading">See every book</a></p>}</header>{!bookArg && <StoryTabs on="reading" />}
     <div className="seg" role="group" aria-label="Period">{([['week', 'Week'], ['month', 'Month'], ['year', 'Year'], ['all', 'All'], ['custom', 'Dates']] as const).map(([k, l]) => <button key={k} aria-pressed={span === k} onClick={() => set(k)}>{l}</button>)}</div>
     {span === 'custom' && <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>{(['From', 'To'] as const).map((l, i) => <label key={l} className="lab">{l}<input className="field" type="date" value={ends[i]} max={dayKey()} onChange={e => { if (e.target.value) { setEnds(i ? [ends[0], e.target.value] : [e.target.value, ends[1]]); setPick(-1) } }} /></label>)}</div>}
     <section className="stack" style={{ gap: 14 }}><div className="row between"><div aria-live="polite"><p className="sub" style={{ fontSize: 15 }}>{on ? on.name : name}</p><p className="d" style={{ fontSize: 38 }}>{dur(on ? on.ms : total)}</p></div>{['week', 'month', 'year'].includes(span) && <div className="row" style={{ gap: 8 }}><button className="round" aria-label={`Earlier ${span}`} disabled={r[0] <= first} style={r[0] <= first ? { opacity: .4 } : undefined} onClick={() => { setBack(back + 1); setPick(-1) }}><Icon n="back" /></button><button className="round" aria-label={`Later ${span}`} disabled={!back} style={{ transform: 'rotate(180deg)', opacity: back ? 1 : .4 }} onClick={() => { setBack(back - 1); setPick(-1) }}><Icon n="back" /></button></div>}</div>

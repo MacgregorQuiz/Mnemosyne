@@ -26,8 +26,9 @@ export function suggestTags(text: string, known: string[] = [], rejected: Record
   return [...score].filter(([t]) => (rejected[t] ?? 0) < 2).sort((a, b) => b[1] - a[1]).slice(0, max).map(([t]) => t)
 }
 
-/** Whisper leaves filler and stray spacing. This only removes noise; it never rewords. */
-export function tidySpeech(s: string) {
+/** Whisper leaves filler and stray spacing. This only removes noise; it never rewords. `loose` also drops "you know" and "like" where they stand alone between pauses. */
+export function tidySpeech(s: string, loose = false) {
+  if (loose) s = s.replace(/(^|[.!?]\s+)(?:(?:and |so |but )?(?:you know|i mean|yeah|like),\s+)+(\w)/gi, (_, a, c) => a + c.toUpperCase()).replace(/,\s+(?:(?:you know|i mean|like|yeah),\s+)+/gi, ' ').replace(/,\s+(?:you know|yeah)(?=[.!?])/gi, '')
   let t = s.replace(/\[[^\]]*\]|\((?:music|silence|applause|inaudible)[^)]*\)/gi, ' ').replace(/\b(?:um+|uh+|erm+)\b[,.]?\s*/gi, ' ').replace(/\b(\w+)(?:\s+\1\b)+/gi, (m, w) => (/^(that|had|very|so|no)$/i.test(w) ? m : w)).replace(/\s+([,.;:!?])/g, '$1').replace(/\s+/g, ' ').trim()
   return t && t[0].toUpperCase() + t.slice(1)
 }

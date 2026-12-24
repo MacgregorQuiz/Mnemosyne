@@ -5,7 +5,7 @@ import { openPages, recordingPages, pageTitle } from './page-doc'
 
 /** One library behind the address. Everything is written here first, so the app never waits for the network, then shared. */
 const TABLES = ['books', 'notes', 'sessions', 'clips', 'settings'] as const
-const SHARED_SETTINGS = new Set(['rejected', 'daily', 'reviewed', 'lastBook'])
+const SHARED_SETTINGS = new Set(['rejected', 'daily', 'reviewed', 'lastBook', 'goal'])
 const PART = 3.5e6, HEAD = { 'x-mnemosyne': '1', 'content-type': 'application/json' }
 type Item = { t: string; r: any }
 export type SyncState = 'starting' | 'ok' | 'saving' | 'offline' | 'failed' | 'none'

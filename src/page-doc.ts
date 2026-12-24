@@ -1,4 +1,5 @@
 import { db, now, type Note } from './db'
+import { layOut, parseSaid } from './spoken'
 /** Pages open in an editor right now. The editor places their speech itself, so the cursor and undo stay right. */
 export const openPages = new Set<string>()
 /** Pages being spoken into. Their marker means nothing to another device yet, so they are not shared until the words are in. */
@@ -36,7 +37,8 @@ export function swapVoice(n: J, id: string, text: string): [J, boolean] {
 export async function placeClip(id: string) {
   await db.transaction('rw', db.clips, db.notes, async () => {
     const c = await db.clips.get(id); if (!c || c.status !== 'ready') return; const n = await db.notes.get(c.pageId); if (!n || n.deleted) return
-    let [doc, hit] = swapVoice(n.doc ?? { type: 'doc', content: [] }, id, c.text); if (!hit) doc = { ...doc, content: [...(doc.content ?? []), { type: 'paragraph', content: [{ type: 'text', text: c.text }] }] }
+    const said = parseSaid(c.text), was: J = n.doc ?? { type: 'doc', content: [] }; let hit = false, doc: J = { ...was, content: (was.content ?? []).flatMap(b => { const x = layOut(b, id, said); if (x) hit = true; return x ?? [b] }) }
+    if (!hit) [doc, hit] = swapVoice(was, id, c.text); if (!hit) doc = { ...doc, content: [...(doc.content ?? []), { type: 'paragraph', content: [{ type: 'text', text: c.text }] }] }
     await db.notes.update(n.id, { doc, text: plain(doc), updatedAt: now() }); await db.clips.update(id, { status: 'placed', updatedAt: now() })
   })
 }

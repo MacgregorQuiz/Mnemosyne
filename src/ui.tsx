@@ -13,8 +13,11 @@ export const go = (p: string, replace = false) => { if (replace) location.replac
 /** Opens a blank page ready to type. iOS raises the keyboard only for a field focused inside the tap itself, so a stand-in takes the focus until the page is there. */
 export function startWriting(book?: string) {
   const i = document.createElement('input'); i.id = 'kb-hold'; i.setAttribute('aria-hidden', 'true'); i.tabIndex = -1; i.style.cssText = 'position:fixed;top:0;left:0;width:1px;height:1px;opacity:0;border:0;padding:0;font-size:16px'
-  document.getElementById('kb-hold')?.remove(); document.body.append(i); i.focus({ preventScroll: true }); setTimeout(() => i.remove(), 4000); go('write/new/' + (book ?? ''))
+  document.getElementById('kb-hold')?.remove(); document.body.append(i); i.focus({ preventScroll: true }); setTimeout(() => i.remove(), 4000); speakNext.on = false; speakNext.session = undefined; go('write/new/' + (book ?? ''))
 }
+/** The next new page starts listening by itself. */
+export const speakNext = { on: false, page: '', session: undefined as string | undefined }
+export function startSpeaking(book?: string, session?: string) { speakNext.on = true; speakNext.session = session; go('write/new/' + (book ?? '')) }
 export function useMedia(id?: string) {
   const [u, set] = useState<string | null>(null)
   useEffect(() => { let on = true, url: string | null = null; set(null); if (id) void mediaURL(id).then(x => { url = x; on ? set(x) : x && URL.revokeObjectURL(x) }); return () => { on = false; if (url) URL.revokeObjectURL(url) } }, [id]); return u

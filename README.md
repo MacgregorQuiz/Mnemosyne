@@ -35,6 +35,9 @@ Keep the same address. The library belongs to the address, so make a backup befo
 - `src/smart.ts` tags, related notes, search and the daily nine
 - `src/sync.ts`, `api/` the shared library: newest edit wins, both copies of a page kept if edited in two places, one snapshot a day kept 60 days
 - `src/reading.tsx`, `src/period.ts` reading history and correcting a sitting
+- `src/habit.ts`, `src/habit-ui.tsx` daily goal, reading story, one-document view of a book or a stretch of time
+- `src/spoken.ts` spoken layout: new paragraph, quote, end quote, page numbers
+- `src/remind.ts`, `public/push.js`, `api/remind.js` reminders, sent every quarter of an hour by the schedule in `vercel.json`
 - `src/backup.ts` backup, restore and export
 
 The speech model downloads once from huggingface.co. Book details come from openlibrary.org. Artwork is public domain, from The Metropolitan Museum of Art.
