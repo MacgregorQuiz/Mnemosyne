@@ -4,6 +4,7 @@ import { activeSession, addNote, db, editNote, getSetting, setSetting, uid, save
 import { Recorder, speechState, transcribeWaiting } from './speech'
 import { suggestTags } from './smart'
 import { readPage } from './ocr'
+import { plain } from './page-doc'
 import { Arch, Editable, Icon, go, toast, useBooks, useNotes } from './ui'
 import { addTag, dropTag, Links, NoteSheet } from './note'
 
@@ -74,7 +75,7 @@ function Saved({ ids, book }: { ids: string[]; book?: string }) {
 }
 export { addTag }
 
-export function Scan({ bookArg }: { bookArg?: string }) {
+export function Scan({ bookArg, pageArg }: { bookArg?: string; pageArg?: string }) {
   const [book, setBook] = useState<string>(), [st, setSt] = useState<'idle' | 'busy' | 'bad' | 'ok'>('idle'), [pass, setPass] = useState<string[]>([]), [on, setOn] = useState<Record<number, boolean>>({}), photo = useRef<Blob>(undefined), loc = useRef<string>(undefined), cam = useRef<HTMLInputElement>(null), lib = useRef<HTMLInputElement>(null)
   useEffect(() => { void currentBook(bookArg).then(b => setBook(b?.id)) }, [])
   const read = async (f?: File) => { if (!f) return; setSt('busy'); try { const r = await readPage(f); photo.current = r.photo; loc.current = r.loc; setPass(r.passages); setOn({}); setSt(r.passages.length ? 'ok' : 'bad') } catch (e) { console.error(e); setSt('bad') } }
@@ -82,11 +83,15 @@ export function Scan({ bookArg }: { bookArg?: string }) {
   const keep = async (then: boolean) => {
     const text = picked.join(' '), known = [...new Set((await db.notes.toArray()).flatMap(n => n.tags))], tags = suggestTags(text, known, await getSetting('rejected', {})), s = await activeSession()
     const n = await addNote({ kind: 'quote', origin: 'scan', text, loc: loc.current, bookId: book, inbox: book ? 0 : 1, photoId: photo.current && await saveMedia(photo.current), tags, autoTags: tags, sessionId: s?.id }); if (book) await setSetting('lastBook', book)
-    if (then) go(`capture/${book ?? '-'}/${n.id}`, true); else { toast('Quote saved'); go(book ? 'book/' + book : 'inbox', true) }
+    if (then) {
+      const quote = { type: 'blockquote', content: [{ type: 'paragraph', content: [{ type: 'text', text }] }] }, blank = { type: 'paragraph' }, p = pageArg ? await db.notes.get(pageArg) : undefined
+      if (p && !p.deleted) { const had = (p.doc?.content ?? []) as any[], last = had.at(-1), doc = { type: 'doc', content: [...(last?.type === 'paragraph' && !last.content ? had.slice(0, -1) : had), quote, blank] }; await editNote(p.id, { doc, text: plain(doc), links: [...new Set([...p.links, n.id])] }); history.back() }
+      else { const doc = { type: 'doc', content: [quote, blank] }; go('write/' + (await addNote({ kind: 'page', origin: 'typed', title: '', doc, text, bookId: book, links: [n.id], sessionId: s?.id })).id, true) }
+    } else { toast('Quote saved'); go(book ? 'book/' + book : 'inbox', true) }
   }
   return <div className="night" style={{ background: '#3C4253', ['--card' as any]: '#50576B' }}><main className="in" style={{ gap: 20 }}><header className="row"><BookPick value={book} set={setBook} /><button className="chip" style={{ background: 'none' }} onClick={() => history.length > 1 ? history.back() : go('')}>Cancel</button></header>
     <input ref={cam} type="file" accept="image/*" capture="environment" hidden onChange={e => void read(e.target.files?.[0])} /><input ref={lib} type="file" accept="image/*" hidden onChange={e => void read(e.target.files?.[0])} />
-    {st === 'ok' ? <><h1 style={{ fontSize: 28 }}>Tap the lines to keep</h1><div className="kpage">{pass.map((t, i) => <button key={i} aria-pressed={!!on[i]} onClick={() => setOn({ ...on, [i]: !on[i] })}>{t}</button>)}</div><div className="stack" style={{ gap: 10, position: 'sticky', bottom: 'calc(env(safe-area-inset-bottom) + 14px)', marginTop: 'auto' }}><button className="btn g full" disabled={!picked.length} style={{ minHeight: 56, opacity: 1, ...(picked.length ? {} : { background: '#6B7287', color: '#fff' }) }} onClick={() => void keep(true)}><Icon n="mic" />{picked.length ? 'Keep and say what I think' : 'No passages picked yet'}</button>{picked.length > 0 && <button className="btn full" onClick={() => void keep(false)}>Just keep the quote</button>}</div></> :
+    {st === 'ok' ? <><h1 style={{ fontSize: 28 }}>Tap the lines to keep</h1><div className="kpage">{pass.map((t, i) => <button key={i} aria-pressed={!!on[i]} onClick={() => setOn({ ...on, [i]: !on[i] })}>{t}</button>)}</div><div className="stack" style={{ gap: 10, position: 'sticky', bottom: 'calc(env(safe-area-inset-bottom) + 14px)', marginTop: 'auto' }}><button className="btn g full" disabled={!picked.length} style={{ minHeight: 56, opacity: 1, ...(picked.length ? {} : { background: '#6B7287', color: '#fff' }) }} onClick={() => void keep(true)}><Icon n="edit" />{picked.length ? pageArg ? 'Add to my page' : 'Keep and write about it' : 'No passages picked yet'}</button>{picked.length > 0 && <button className="btn full" onClick={() => void keep(false)}>Just keep the quote</button>}</div></> :
       <div style={{ flex: 1, display: 'flex', flexDirection: 'column', justifyContent: 'center', gap: 16 }}><h1 style={{ fontSize: 38 }}>{st === 'busy' ? 'Reading the page' : st === 'bad' ? 'No clear text in that one' : 'Photograph the page'}</h1><p role="status" style={{ fontSize: 17, color: '#DCE1F0' }}>{st === 'busy' ? 'It is read on this device. The first time takes a little longer.' : st === 'bad' ? 'Hold the phone flat above the page, fill the frame with it and avoid glare.' : 'Fill the frame with the Kindle or the book page. Straight on works best.'}</p>{st !== 'busy' && <><button className="btn g full" style={{ minHeight: 56, marginTop: 10 }} onClick={() => cam.current?.click()}><Icon n="cam" />Open the camera</button><button className="btn full" onClick={() => lib.current?.click()}>Choose a photo or screenshot</button></>}</div>}
   </main></div>
 }

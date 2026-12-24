@@ -8,7 +8,7 @@ import { Recorder, transcribeWaiting } from './speech'
 import { openPages, plain, placeClip } from './page-doc'
 import { suggestTags } from './smart'
 import { addTag, dropTag } from './note'
-import { currentBook, useSpeechState } from './capture'
+import { useSpeechState } from './capture'
 import { Arch, go, Icon, Player, toast, useBooks } from './ui'
 
 /** Holds the place of speech until its words arrive. */
@@ -31,7 +31,7 @@ export function Write({ id, bookArg }: { id?: string; bookArg?: string }) {
   const [note, setNote] = useState<Note | null>(null)
   useEffect(() => { let on = true; void (async () => {
     if (id && id !== 'new') { const n = await db.notes.get(id); if (!on) return; return n && !n.deleted ? setNote(n) : go('library', true) }
-    const b = await currentBook(bookArg), s = await activeSession(); if (!on) return
+    const s = await activeSession(), b = await db.books.get(bookArg || s?.bookId || ''); if (!on) return
     const n = await addNote({ kind: 'page', origin: 'typed', title: '', doc: { type: 'doc', content: [{ type: 'paragraph' }] }, bookId: b && !b.deleted ? b.id : undefined, sessionId: s?.id }); go('write/' + n.id, true)
   })(); return () => { on = false } }, [id])
   return note && note.id === id ? <PageEditor key={note.id} start={note} /> : null
@@ -40,11 +40,11 @@ export function Write({ id, bookArg }: { id?: string; bookArg?: string }) {
 function PageEditor({ start }: { start: Note }) {
   const id = start.id, live = useLiveQuery(() => db.notes.get(id), [id]) ?? start, books = useBooks(), book = books.find(b => b.id === live.bookId), clips = useLiveQuery(() => db.clips.where('pageId').equals(id).sortBy('createdAt'), [id]) ?? [], speech = useSpeechState()
   const [title, setTitle] = useState(start.title ?? ''), [rec, setRec] = useState<{ id: string; at: number } | null>(null), [, tick] = useState(0), [busy, setBusy] = useState(false), [sure, setSure] = useState(false), [tag, setTag] = useState('')
-  const latest = useRef({ title: start.title ?? '', doc: start.doc }), dirty = useRef(false), timer = useRef<any>(0), mic = useRef<Recorder | null>(null), gone = useRef(false), area = useRef<HTMLTextAreaElement>(null)
+  const latest = useRef({ title: start.title ?? '', doc: start.doc }), dirty = useRef(false), timer = useRef<any>(0), mic = useRef<Recorder | null>(null), gone = useRef(false), scanning = useRef(false), area = useRef<HTMLTextAreaElement>(null)
   const save = useCallback(async () => { clearTimeout(timer.current); if (!dirty.current || gone.current) return; dirty.current = false; const { title, doc } = latest.current; await editNote(id, { title, doc, text: plain(doc) }) }, [id])
   const touch = useCallback(() => { dirty.current = true; clearTimeout(timer.current); timer.current = setTimeout(() => void save(), 350) }, [save])
   const ed = useEditor({
-    extensions: [StarterKit.configure({ heading: { levels: [1, 2] }, link: { openOnClick: false } }), Placeholder.configure({ placeholder: 'Write here, or tap the microphone to speak' }), Voice],
+    extensions: [StarterKit.configure({ heading: { levels: [1, 2] }, link: { openOnClick: false } }), Placeholder.configure({ placeholder: 'Start writing' }), Voice],
     content: start.doc ?? { type: 'doc', content: [{ type: 'paragraph' }] },
     editorProps: { attributes: { class: 'doc', 'aria-label': 'Page', role: 'textbox', 'aria-multiline': 'true' }, scrollMargin: { top: 80, bottom: 150, left: 0, right: 0 }, scrollThreshold: { top: 80, bottom: 150, left: 0, right: 0 } },
     onUpdate: ({ editor }) => { latest.current.doc = editor.getJSON(); touch() },
@@ -56,7 +56,7 @@ function PageEditor({ start }: { start: Note }) {
   async function close() {
     await save(); const r = mic.current; mic.current = null; if (r) { await r.finishClip(); r.close() }
     const n = await db.notes.get(id), has = await db.clips.where('pageId').equals(id).toArray()
-    if (n && !gone.current && !n.text.trim() && !n.title?.trim() && !has.length) await db.notes.delete(id)
+    if (n && !gone.current && !scanning.current && !n.text.trim() && !n.title?.trim() && !has.length) await db.notes.delete(id)
     else if (n && !gone.current && n.text) { const known = [...new Set((await db.notes.toArray()).flatMap(x => x.tags))], auto = suggestTags(n.text, known, await getSetting('rejected', {})).filter(t => !n.tags.includes(t)); if (auto.length && !n.tags.length) await editNote(id, { tags: auto, autoTags: auto }) }
     openPages.delete(id); for (const c of has) if (c.status === 'ready') await placeClip(c.id)
     void transcribeWaiting()
@@ -70,6 +70,8 @@ function PageEditor({ start }: { start: Note }) {
   useEffect(() => { if (!rec) return; const t = setInterval(() => tick(x => x + 1), 500); return () => clearInterval(t) }, [rec])
   useEffect(() => { const v = visualViewport; if (!v) return; const f = () => document.documentElement.style.setProperty('--kb', Math.max(0, innerHeight - v.height - v.offsetTop) + 'px'); f(); v.addEventListener('resize', f); v.addEventListener('scroll', f); return () => { v.removeEventListener('resize', f); v.removeEventListener('scroll', f); document.documentElement.style.removeProperty('--kb') } }, [])
   useEffect(() => { const a = area.current; if (a) { a.style.height = '0'; a.style.height = a.scrollHeight + 'px' } }, [title])
+
+  useEffect(() => { const last = ed?.state.doc.lastChild; if (!ed || (start.text.trim() && !(last?.type.name === 'paragraph' && !last.content.size))) return; ed.commands.setTextSelection(ed.state.doc.content.size - 1); ed.view.focus(); document.getElementById('kb-hold')?.remove() }, [ed])
 
   const speak = async () => {
     if (busy || !ed) return; setBusy(true)
@@ -95,7 +97,6 @@ function PageEditor({ start }: { start: Note }) {
       {clips.length > 0 && <details><summary className="sub" style={{ minHeight: 44, display: 'flex', alignItems: 'center', cursor: 'pointer' }}>{clips.length === 1 ? '1 recording' : clips.length + ' recordings'}</summary><div className="stack" style={{ gap: 8 }}>{clips.map(c => <div key={c.id} className="row"><Player id={c.audioId} /><span className="grow sub">{c.status === 'waiting' ? 'Being written down' : c.status === 'failed' ? 'Could not be written down' : new Date(c.createdAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}</span>{c.status === 'failed' && <button className="chip" onClick={async () => { await db.clips.update(c.id, { status: 'waiting', updatedAt: now() }); void transcribeWaiting() }}>Try again</button>}</div>)}</div></details>}
       <button className="btn bad" style={{ alignSelf: 'flex-start' }} onClick={async () => { if (!sure) return setSure(true); gone.current = true; await editNote(id, { deleted: 1 }); toast('Page deleted'); go(live.bookId ? 'book/' + live.bookId : 'library', true) }}>{sure ? 'Delete this page for good' : 'Delete page'}</button></section>
     <div className="tools">{st?.picked && !rec ? <div className="toolrow"><button {...hold} className="chip" onClick={() => void keep('quote')}>Keep as quote</button><button {...hold} className="chip" onClick={() => void keep('thought')}>Keep as thought</button></div> : (rec || waiting > 0) && <p role="status" className="toolnote">{rec ? 'Listening. Keep typing if you like.' : speech || 'Writing down what you said'}</p>}
-      <div className="toolbar" role="toolbar" aria-label="Writing tools"><button {...hold} className={'speak' + (rec ? ' on' : '')} aria-label={rec ? 'Stop speaking' : 'Speak here'} disabled={busy} onClick={() => void speak()}>{rec ? <><Icon n="stop" s={20} fill />{Math.floor(s / 60)}:{String(s % 60).padStart(2, '0')}</> : <><Icon n="mic" s={22} />Speak</>}</button>
-        {tool('Heading', !!st?.head, () => ed?.chain().focus().toggleHeading({ level: 2 }).run(), <span className="d" style={{ fontSize: 22 }}>H</span>)}{tool('Bold', !!st?.bold, () => ed?.chain().focus().toggleBold().run(), <b>B</b>)}{tool('List', !!st?.list, () => ed?.chain().focus().toggleBulletList().run(), <Icon n="list" />)}{tool('Quote', !!st?.quote, () => ed?.chain().focus().toggleBlockquote().run(), <Icon n="quote" />)}{tool('Undo', false, () => ed?.chain().focus().undo().run(), <Icon n="undo" />, !st?.undo)}</div></div>
+      <div className="toolbar" role="toolbar" aria-label="Writing tools">{tool('Heading', !!st?.head, () => ed?.chain().focus().toggleHeading({ level: 2 }).run(), <span className="d" style={{ fontSize: 22 }}>H</span>)}{tool('Bold', !!st?.bold, () => ed?.chain().focus().toggleBold().run(), <b>B</b>)}{tool('List', !!st?.list, () => ed?.chain().focus().toggleBulletList().run(), <Icon n="list" />)}{tool('Quote', !!st?.quote, () => ed?.chain().focus().toggleBlockquote().run(), <Icon n="quote" />)}{tool('Undo', false, () => ed?.chain().focus().undo().run(), <Icon n="undo" />, !st?.undo)}{tool('Scan a page into this', false, () => { scanning.current = true; go(`scan/${live.bookId ?? '-'}/${id}`) }, <Icon n="cam" />, !!rec)}{rec ? <button {...hold} className="speak on" aria-label="Stop speaking" disabled={busy} onClick={() => void speak()}><Icon n="stop" s={20} fill />{Math.floor(s / 60)}:{String(s % 60).padStart(2, '0')}</button> : tool('Speak here', false, () => void speak(), <Icon n="mic" />, busy)}</div></div>
   </main>
 }
